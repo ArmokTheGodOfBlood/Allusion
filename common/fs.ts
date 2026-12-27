@@ -66,6 +66,11 @@ function hashString(s: string) {
  * @param resourcePath The from from the resources directory, e.g. `"themes/myTheme.css"`
  */
 export function getExtraResourcePath(resourcePath: string): string {
-  const relativeResourcesPath = (IS_DEV ? '../' : '../../') + 'resources';
-  return path.resolve(__dirname, relativeResourcesPath, resourcePath);
+  const developmentResourcesPath = path.resolve(__dirname, '../resources');
+  const packagedResourcesPath = path.resolve(__dirname, '../../resources');
+  const resourcesPath =
+    IS_DEV || fse.existsSync(developmentResourcesPath)
+      ? developmentResourcesPath
+      : packagedResourcesPath;
+  return path.resolve(resourcesPath, resourcePath);
 }

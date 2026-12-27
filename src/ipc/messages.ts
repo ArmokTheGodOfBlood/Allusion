@@ -30,6 +30,7 @@ export const OPEN_DIALOG = 'OPEN_DIALOG';
 export const MESSAGE_BOX = 'MESSAGE_BOX';
 export const MESSAGE_BOX_SYNC = 'MESSAGE_BOX_SYNC';
 export const GET_PATH = 'GET_PATH';
+export const GET_BUILD_BACKUP_DIRECTORY = 'GET_BUILD_BACKUP_DIRECTORY';
 export const TRASH_FILE = 'TRASH_FILE';
 export const SET_FULL_SCREEN = 'SET_FULL_SCREEN';
 export const IS_FULL_SCREEN = 'IS_FULL_SCREEN';

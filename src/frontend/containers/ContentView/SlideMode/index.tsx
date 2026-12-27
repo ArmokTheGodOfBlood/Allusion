@@ -2,7 +2,7 @@ import { shell } from 'electron';
 import { autorun, reaction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import SysPath from 'path';
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 
 import { encodeFilePath } from 'common/fs';
 import { Button, IconSet, Split } from 'widgets';
@@ -45,11 +45,18 @@ interface SlideViewProps {
 }
 
 const SlideView = observer(({ width, height }: SlideViewProps) => {
-  const { uiStore, fileStore, imageLoader } = useStore();
+  const { uiStore, fileStore, imageLoader, isPreviewWindow } = useStore();
   const file = uiStore.firstFileInView;
   const eventManager = useMemo(() => (file ? new CommandDispatcher(file) : undefined), [file]);
   const isFirst = useComputed(() => uiStore.firstItem === 0);
   const isLast = useComputed(() => uiStore.firstItem === fileStore.fileList.length - 1);
+  const zoomPanRef = useRef<ZoomPan>(null);
+
+  useEffect(() => {
+    if (isPreviewWindow || !uiStore.isSlideMode || !file) return;
+    if (uiStore.fitMode === 'width') zoomPanRef.current?.fitToWidth();
+    else zoomPanRef.current?.fitToHeight();
+  }, [file?.id, isPreviewWindow, uiStore.fitMode, uiStore.isSlideMode]);
 
   // Go to the first selected image on load
   useEffect(() => {
@@ -165,13 +172,25 @@ const SlideView = observer(({ width, height }: SlideViewProps) => {
   return (
     <div
       id="zoomable-image"
-      style={{ width, height }}
+      style={{ width, height, position: 'relative' }}
+      onClick={(event) => {
+        if (isPreviewWindow || !file || (event.target instanceof Element && event.target.closest('button'))) {
+          return;
+        }
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left + bounds.width / 2) {
+          decrImgIndex();
+        } else {
+          incrImgIndex();
+        }
+      }}
       onContextMenu={eventManager?.showSlideContextMenu}
       onDrop={eventManager?.drop}
       tabIndex={-1}
     >
       {file && (
         <ZoomableImage
+          key={file.id}
           file={file}
           thumbnailSrc={file.thumbnailPath}
           width={width}
@@ -180,14 +199,27 @@ const SlideView = observer(({ width, height }: SlideViewProps) => {
           transitionEnd={uiStore.isSlideMode ? undefined : transitionStart}
           onClose={uiStore.disableSlideMode}
           upscaleMode={uiStore.upscaleMode}
+          zoomPanRef={zoomPanRef}
         />
       )}
-      <NavigationButtons
-        isStart={isFirst.get()}
-        isEnd={isLast.get()}
-        prevImage={decrImgIndex}
-        nextImage={incrImgIndex}
-      />
+      {!isPreviewWindow && file && (
+        <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 2, display: 'flex', gap: 6 }}>
+          <Button
+            text="Fit width"
+            onClick={() => {
+              uiStore.setFitMode('width');
+              zoomPanRef.current?.fitToWidth();
+            }}
+          />
+          <Button
+            text="Fit height"
+            onClick={() => {
+              uiStore.setFitMode('height');
+              zoomPanRef.current?.fitToHeight();
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 });
@@ -201,6 +233,7 @@ interface ZoomableImageProps {
   transitionEnd?: SlideTransform;
   onClose: () => void;
   upscaleMode: UpscaleMode;
+  zoomPanRef: React.RefObject<ZoomPan>;
 }
 
 const ZoomableImage: React.FC<ZoomableImageProps> = ({
@@ -212,6 +245,7 @@ const ZoomableImage: React.FC<ZoomableImageProps> = ({
   transitionEnd,
   onClose,
   upscaleMode,
+  zoomPanRef,
 }: ZoomableImageProps) => {
   const { imageLoader } = useStore();
   const { absolutePath, width: imgWidth, height: imgHeight } = file;
@@ -272,6 +306,7 @@ const ZoomableImage: React.FC<ZoomableImageProps> = ({
     const minScale = Math.min(0.1, Math.min(width / dimension[0], height / dimension[1]));
     return (
       <ZoomPan
+        ref={zoomPanRef}
         position="center"
         initialScale="auto"
         doubleTapBehavior="zoomOrReset"
@@ -299,38 +334,6 @@ const ZoomableImage: React.FC<ZoomableImageProps> = ({
 };
 
 export default SlideMode;
-
-interface NavigationButtonsProps {
-  isStart: boolean;
-  isEnd: boolean;
-  prevImage: () => void;
-  nextImage: () => void;
-}
-
-const NavigationButtons = ({ isStart, isEnd, prevImage, nextImage }: NavigationButtonsProps) => {
-  const none = { display: 'none' };
-  const initial = { display: 'initial' };
-  return (
-    <>
-      <button
-        style={isStart ? none : initial}
-        aria-label="previous image"
-        className="side-button-left"
-        onClick={prevImage}
-      >
-        {IconSet.ARROW_LEFT}
-      </button>
-      <button
-        style={isEnd ? none : initial}
-        aria-label="next image"
-        className="side-button-right"
-        onClick={nextImage}
-      >
-        {IconSet.ARROW_RIGHT}
-      </button>
-    </>
-  );
-};
 
 interface ImageFallbackProps {
   error: any;

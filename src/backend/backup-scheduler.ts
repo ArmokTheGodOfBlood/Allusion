@@ -27,17 +27,23 @@ function getWeekStart(): Date {
 export default class BackupScheduler implements DataBackup {
   #db: Dexie;
   #backupDirectory: string = '';
+  #buildBackupDirectory: string;
   #lastBackupIndex: number = 0;
   #lastBackupDate: Date = new Date(0);
 
-  constructor(db: Dexie, directory: string) {
+  constructor(db: Dexie, directory: string, buildDirectory: string = directory) {
     this.#db = db;
     this.#backupDirectory = directory;
+    this.#buildBackupDirectory = buildDirectory;
   }
 
-  static async init(db: Dexie, backupDirectory: string): Promise<BackupScheduler> {
+  static async init(
+    db: Dexie,
+    backupDirectory: string,
+    buildDirectory: string = backupDirectory,
+  ): Promise<BackupScheduler> {
     await fse.ensureDir(backupDirectory);
-    return new BackupScheduler(db, backupDirectory);
+    return new BackupScheduler(db, backupDirectory, buildDirectory);
   }
 
   schedule(): void {
@@ -91,6 +97,7 @@ export default class BackupScheduler implements DataBackup {
         path.join(this.#backupDirectory, 'daily.json'),
         getToday(),
       );
+      await this.#mirrorBackupFile(path.join(this.#backupDirectory, 'daily.json'));
 
       // Check for weekly backup
       await BackupScheduler.#copyFileIfCreatedBeforeDate(
@@ -98,6 +105,7 @@ export default class BackupScheduler implements DataBackup {
         path.join(this.#backupDirectory, 'weekly.json'),
         getWeekStart(),
       );
+      await this.#mirrorBackupFile(path.join(this.#backupDirectory, 'weekly.json'));
     } catch (e) {
       console.error('Could not create periodic backup', filePath, e);
     }
@@ -110,6 +118,22 @@ export default class BackupScheduler implements DataBackup {
     // might be nice to zip it and encode as base64 to save space. Keeping it simple for now
     await fse.ensureFile(path);
     await fse.writeFile(path, await blob.text());
+    await this.#mirrorBackupFile(path);
+  }
+
+  async #mirrorBackupFile(sourcePath: string): Promise<void> {
+    const targetPath = path.join(this.#buildBackupDirectory, path.basename(sourcePath));
+    if (path.resolve(sourcePath) === path.resolve(targetPath)) {
+      return;
+    }
+
+    try {
+      await fse.ensureDir(this.#buildBackupDirectory);
+      await fse.copyFile(sourcePath, targetPath);
+      console.info('Mirrored database backup...', targetPath);
+    } catch (e) {
+      console.error('Could not mirror database backup...', targetPath, e);
+    }
   }
 
   async restoreFromFile(path: string): Promise<void> {

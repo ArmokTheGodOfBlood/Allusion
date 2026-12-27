@@ -17,6 +17,7 @@ describe('Backend', () => {
 
   const mockTag: TagDTO = {
     id: 'tag1',
+    tagId: 'tag1',
     name: 'tag1 name',
     dateAdded: new Date(),
     color: '',

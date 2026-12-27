@@ -7,6 +7,7 @@ import {
   CLOSED_PREVIEW_WINDOW,
   DRAG_EXPORT,
   FULL_SCREEN_CHANGED,
+  GET_BUILD_BACKUP_DIRECTORY,
   GET_PATH,
   GET_TAGS,
   GET_VERSION,
@@ -76,6 +77,9 @@ export class RendererMessenger {
     ipcRenderer.invoke(MESSAGE_BOX_SYNC, options);
 
   static getPath = (name: SYSTEM_PATHS): Promise<string> => ipcRenderer.invoke(GET_PATH, name);
+
+  static getBuildBackupDirectory = (): Promise<string> =>
+    ipcRenderer.invoke(GET_BUILD_BACKUP_DIRECTORY);
 
   static trashFile = (absolutePath: string): Promise<Error | undefined> =>
     ipcRenderer.invoke(TRASH_FILE, absolutePath);

@@ -690,6 +690,10 @@ MainMessenger.onMessageBoxSync(dialog);
 
 MainMessenger.onGetPath((path) => app.getPath(path));
 
+MainMessenger.onGetBuildBackupDirectory(() =>
+  path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'build'),
+);
+
 MainMessenger.onTrashFile((absolutePath) => shell.trashItem(absolutePath));
 
 MainMessenger.onIsFullScreen(() => mainWindow?.isFullScreen() ?? false);

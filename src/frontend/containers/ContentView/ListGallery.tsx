@@ -30,6 +30,7 @@ const ListGallery = observer(({ contentRect, select, lastSelectionIndex }: Galle
   const [cellSize, setCellSize] = useState(24);
   const ref = useRef<FixedSizeList>(null);
   const list = useRef<HTMLDivElement>(null);
+  const previousSort = useRef({ orderBy: fileStore.orderBy, orderDirection: fileStore.orderDirection });
 
   useEffect(() => {
     const container = list.current;
@@ -75,6 +76,17 @@ const ListGallery = observer(({ contentRect, select, lastSelectionIndex }: Galle
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSlideMode, firstItem]);
+
+  useLayoutEffect(() => {
+    if (
+      previousSort.current.orderBy !== fileStore.orderBy ||
+      previousSort.current.orderDirection !== fileStore.orderDirection
+    ) {
+      previousSort.current = { orderBy: fileStore.orderBy, orderDirection: fileStore.orderDirection };
+      ref.current?.scrollToItem(0, 'start');
+      uiStore.setFirstItem(0);
+    }
+  }, [fileStore.orderBy, fileStore.orderDirection, uiStore]);
 
   useEffect(() => {
     const onKeyDown = action((e: KeyboardEvent) => {

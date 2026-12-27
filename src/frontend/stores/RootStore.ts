@@ -40,12 +40,15 @@ class RootStore {
   readonly exifTool: ExifIO;
   readonly imageLoader: ImageLoader;
   readonly getWindowTitle: () => string;
+  readonly isPreviewWindow: boolean;
 
   private constructor(
     backend: DataStorage,
     backup: DataBackup,
     formatWindowTitle: (FileStore: FileStore, uiStore: UiStore) => string,
+    isPreviewWindow = false,
   ) {
+    this.isPreviewWindow = isPreviewWindow;
     this.tagStore = new TagStore(backend, this);
     this.fileStore = new FileStore(backend, this);
     this.locationStore = new LocationStore(backend, this);
@@ -130,7 +133,7 @@ class RootStore {
       } else {
         return PREVIEW_WINDOW_BASENAME;
       }
-    });
+    }, true);
 
     await Promise.all([
       // The location store must be initiated because the file entity constructor

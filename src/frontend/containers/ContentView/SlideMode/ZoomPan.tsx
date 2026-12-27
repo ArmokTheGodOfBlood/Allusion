@@ -153,19 +153,23 @@ export default class ZoomPan extends React.Component<ZoomPanProps, ZoomPanState>
 
   handleMouseWheel = (event: React.WheelEvent) => {
     this.stopAnimation();
-    const { scale } = this.state;
-    const point = getRelativePosition(createVec2(event.clientX, event.clientY), this.container);
-    if (event.deltaY > 0) {
-      if (scale > this.props.minScale) {
-        this.zoomOut(point);
-        tryPreventDefault(event);
-      }
-    } else if (event.deltaY < 0) {
-      if (scale < this.props.maxScale) {
-        this.zoomInStep(point);
-        tryPreventDefault(event);
-      }
+    if (event.ctrlKey) {
+      if (event.deltaY === 0) return;
+      const point = getRelativePosition(createVec2(event.clientX, event.clientY), this.container);
+      const scale = this.state.scale * Math.pow(1.1, -event.deltaY / 100);
+      this.setState(getZoomedTransform(this.props, this.state, scale, point, 0));
+    } else {
+      const horizontalDelta = event.shiftKey ? event.deltaY || event.deltaX : 0;
+      const verticalDelta = event.shiftKey ? 0 : event.deltaY;
+      if (horizontalDelta === 0 && verticalDelta === 0) return;
+      const transform = createTransform(
+        this.state.top - verticalDelta,
+        this.state.left - horizontalDelta,
+        this.state.scale,
+      );
+      this.setState(getCorrectedTransform(this.props, transform, 0) ?? transform);
     }
+    tryPreventDefault(event);
   };
 
   //actions
@@ -246,6 +250,28 @@ export default class ZoomPan extends React.Component<ZoomPanProps, ZoomPanState>
   zoomOut(center: Vec2) {
     const transform = getZoomedTransform(this.props, this.state, this.state.scale / 1.1, center, 0);
     this.setState(transform);
+  }
+
+  fitToWidth(): void {
+    this.fitToAxis(0);
+  }
+
+  fitToHeight(): void {
+    this.fitToAxis(1);
+  }
+
+  private fitToAxis(axis: 0 | 1): void {
+    this.stopAnimation();
+    const scale = this.props.containerDimension[axis] / this.props.imageDimension[axis];
+    const [containerWidth] = this.props.containerDimension;
+    const [imageWidth, imageHeight] = this.props.imageDimension;
+    this.setState(
+      createTransform(
+        0,
+        (containerWidth - imageWidth * scale) / 2,
+        scale,
+      ),
+    );
   }
 
   updateTransform(oldContainer: Dimension, oldImage: Dimension) {

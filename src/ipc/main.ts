@@ -6,6 +6,7 @@ import {
   CLOSED_PREVIEW_WINDOW,
   DRAG_EXPORT,
   FULL_SCREEN_CHANGED,
+  GET_BUILD_BACKUP_DIRECTORY,
   GET_PATH,
   GET_TAGS,
   GET_VERSION,
@@ -86,6 +87,9 @@ export class MainMessenger {
 
   static onGetPath = (cb: (name: SYSTEM_PATHS) => string) =>
     ipcMain.handle(GET_PATH, (_, name) => cb(name));
+
+  static onGetBuildBackupDirectory = (cb: () => string) =>
+    ipcMain.handle(GET_BUILD_BACKUP_DIRECTORY, cb);
 
   static onTrashFile = (cb: (absolutePath: string) => Promise<void>) =>
     ipcMain.handle(TRASH_FILE, async (_, absolutePath) => {

@@ -1,5 +1,6 @@
 import fse from 'fs-extra';
 import { action, computed, makeObservable, observable, runInAction } from 'mobx';
+import SysPath from 'path';
 
 import { getThumbnailPath } from 'common/fs';
 import { promiseAllLimit } from 'common/promise';
@@ -39,6 +40,8 @@ class FileStore {
   fileListLastModified = observable<Date>(new Date());
   /** A map of file ID to its index in the file list, for quick lookups by ID */
   private readonly index = new Map<ID, number>();
+  /** Folder paths represented by their alphabetical preview files in the current folder view. */
+  private readonly folderPreviewPaths = new Map<ID, string>();
 
   private filesToSave: Map<ID, FileDTO> = new Map();
 
@@ -322,6 +325,7 @@ class FileStore {
   @action.bound async fetchAllFiles(): Promise<void> {
     try {
       this.rootStore.uiStore.clearSearchCriteriaList();
+      this.folderPreviewPaths.clear();
       const fetchedFiles = await this.backend.fetchFiles(this.orderBy, this.orderDirection);
       this.setContentAll();
       return this.updateFromBackend(fetchedFiles);
@@ -333,6 +337,7 @@ class FileStore {
   @action.bound async fetchUntaggedFiles(): Promise<void> {
     try {
       const { uiStore } = this.rootStore;
+      this.folderPreviewPaths.clear();
       uiStore.clearSearchCriteriaList();
       const criteria = new ClientTagSearchCriteria('tags');
       uiStore.searchCriteriaList.push(criteria);
@@ -351,6 +356,7 @@ class FileStore {
 
   @action.bound async fetchMissingFiles(): Promise<void> {
     try {
+      this.folderPreviewPaths.clear();
       const {
         orderBy,
         orderDirection,
@@ -420,6 +426,7 @@ class FileStore {
     }
 
     const criterias = uiStore.searchCriteriaList.map((c) => c.toCondition(this.rootStore));
+    const directoryPath = this.getDirectoryBrowsePath();
     try {
       const fetchedFiles = await this.backend.searchFiles(
         criterias as [ConditionDTO<FileDTO>, ...ConditionDTO<FileDTO>[]],
@@ -427,11 +434,89 @@ class FileStore {
         this.orderDirection,
         uiStore.searchMatchAny,
       );
+      this.folderPreviewPaths.clear();
+      const displayedFiles = directoryPath
+        ? this.getDirectoryDisplayFiles(fetchedFiles, directoryPath)
+        : fetchedFiles;
       this.setContentQuery();
-      return this.updateFromBackend(fetchedFiles);
+      return this.updateFromBackend(displayedFiles);
     } catch (e) {
       console.log('Could not find files based on criteria', e);
     }
+  }
+
+  private getDirectoryBrowsePath(): string | undefined {
+    const { searchCriteriaList } = this.rootStore.uiStore;
+    if (searchCriteriaList.length !== 1) {
+      return undefined;
+    }
+
+    const [criteria] = searchCriteriaList;
+    if (
+      !(criteria instanceof ClientStringSearchCriteria) ||
+      criteria.key !== 'absolutePath' ||
+      (criteria.operator !== 'startsWith' && criteria.operator !== 'startsWithIgnoreCase')
+    ) {
+      return undefined;
+    }
+
+    return SysPath.resolve(criteria.value);
+  }
+
+  /** Show direct files and one alphabetical representative for each immediate child folder. */
+  private getDirectoryDisplayFiles(files: FileDTO[], directoryPath: string): FileDTO[] {
+    const directFiles: FileDTO[] = [];
+    const firstFileByChildFolder = new Map<string, FileDTO>();
+
+    for (const file of files) {
+      const relativePath = SysPath.relative(directoryPath, file.absolutePath);
+      if (
+        relativePath === '' ||
+        relativePath === '..' ||
+        relativePath.startsWith(`..${SysPath.sep}`) ||
+        SysPath.isAbsolute(relativePath)
+      ) {
+        continue;
+      }
+
+      const pathParts = relativePath.split(SysPath.sep);
+      if (pathParts.length === 1) {
+        directFiles.push(file);
+        continue;
+      }
+
+      const childFolder = pathParts[0];
+      const currentFirstFile = firstFileByChildFolder.get(childFolder);
+      const nameOrder = currentFirstFile
+        ? file.name.localeCompare(currentFirstFile.name, undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          })
+        : -1;
+      if (
+        currentFirstFile === undefined ||
+        nameOrder < 0 ||
+        (nameOrder === 0 && file.relativePath.localeCompare(currentFirstFile.relativePath) < 0)
+      ) {
+        firstFileByChildFolder.set(childFolder, file);
+      }
+    }
+
+    // Keep the user's selected sort order for the resulting files and folder representatives.
+    const sortOrder = new Map<string, number>(
+      files.map((file, index): [string, number] => [file.id, index]),
+    );
+    for (const [childFolder, file] of firstFileByChildFolder) {
+      this.folderPreviewPaths.set(file.id, SysPath.join(directoryPath, childFolder));
+    }
+
+    return [...directFiles, ...firstFileByChildFolder.values()].sort(
+      (a, b) => sortOrder.get(a.id)! - sortOrder.get(b.id)!,
+    );
+  }
+
+  getFolderPreviewPath(fileId: ID): string | undefined {
+    return this.folderPreviewPaths.get(fileId);
   }
 
   @action.bound incrementNumUntaggedFiles(): void {
@@ -449,6 +534,7 @@ class FileStore {
   @action.bound clearFileList(): void {
     this.fileList.clear();
     this.index.clear();
+    this.folderPreviewPaths.clear();
   }
 
   @action get(id: ID): ClientFile | undefined {

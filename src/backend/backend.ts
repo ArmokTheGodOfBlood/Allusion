@@ -74,6 +74,11 @@ export default class Backend implements DataStorage {
       return shuffleArray(await this.#files.toArray());
     }
 
+    if (order === 'pageNumber') {
+      const items = (await this.#files.toArray()).sort(comparePageNumber);
+      return fileOrder === OrderDirection.Desc ? items.reverse() : items;
+    }
+
     const collection = this.#files.orderBy(order);
     const items = await collection.toArray();
 
@@ -118,6 +123,10 @@ export default class Backend implements DataStorage {
 
     if (order === 'random') {
       return shuffleArray(await collection.toArray());
+    }
+    if (order === 'pageNumber') {
+      const items = (await collection.toArray()).sort(comparePageNumber);
+      return fileOrder === OrderDirection.Desc ? items.reverse() : items;
     }
     // table.reverse() can be an order of magnitude slower than a javascript .reverse() call
     // (tested at ~5000 items, 500ms instead of 100ms)
@@ -279,6 +288,23 @@ export default class Backend implements DataStorage {
     console.info('IndexedDB: Clearing database...');
     Dexie.delete(this.#db.name);
   }
+}
+
+/** Sorts integer-only file names numerically, followed by other names alphabetically. */
+function comparePageNumber(a: FileDTO, b: FileDTO): number {
+  const pageNumber = (file: FileDTO): number | undefined => {
+    const nameWithoutExtension = file.name.slice(0, -(file.extension.length + 1));
+    if (!/^\d+$/.test(nameWithoutExtension)) return undefined;
+    const value = Number(nameWithoutExtension);
+    return Number.isSafeInteger(value) ? value : undefined;
+  };
+
+  const aPage = pageNumber(a);
+  const bPage = pageNumber(b);
+  if (aPage !== undefined && bPage !== undefined) return aPage - bPage;
+  if (aPage !== undefined) return -1;
+  if (bPage !== undefined) return 1;
+  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 }
 
 type SearchConjunction = 'and' | 'or';

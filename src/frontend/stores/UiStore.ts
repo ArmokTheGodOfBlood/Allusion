@@ -22,7 +22,9 @@ export const enum ViewMethod {
 export type ThumbnailSize = 'small' | 'medium' | 'large' | number;
 type ThumbnailShape = 'square' | 'letterbox';
 export type UpscaleMode = 'smooth' | 'pixelated';
+export type FitMode = 'width' | 'height';
 export const PREFERENCES_STORAGE_KEY = 'preferences';
+const FIT_MODE_STORAGE_KEY = 'fit-mode';
 
 export interface IHotkeyMap {
   // Outliner actions
@@ -103,6 +105,7 @@ type PersistentPreferenceFields =
   | 'thumbnailSize'
   | 'thumbnailShape'
   | 'upscaleMode'
+  | 'fitMode'
   | 'hotkeyMap'
   | 'isThumbnailTagOverlayEnabled'
   | 'isThumbnailFilenameOverlayEnabled'
@@ -152,6 +155,7 @@ class UiStore {
   @observable thumbnailSize: ThumbnailSize | number = 'medium';
   @observable thumbnailShape: ThumbnailShape = 'square';
   @observable upscaleMode: UpscaleMode = 'smooth';
+  @observable fitMode: FitMode = 'width';
 
   @observable isToolbarTagPopoverOpen: boolean = false;
   /** Dialog for removing unlinked files from Allusion's database */
@@ -214,6 +218,11 @@ class UiStore {
 
   @action.bound setUpscaleMode(mode: UpscaleMode): void {
     this.upscaleMode = mode;
+  }
+
+  @action.bound setFitMode(mode: FitMode): void {
+    this.fitMode = mode;
+    localStorage.setItem(FIT_MODE_STORAGE_KEY, mode);
   }
 
   @action.bound setFirstItem(index: number = 0): void {
@@ -784,6 +793,11 @@ class UiStore {
 
   // Storing preferences
   @action recoverPersistentPreferences(): void {
+    const savedFitMode = localStorage.getItem(FIT_MODE_STORAGE_KEY);
+    const hasSavedFitMode = savedFitMode === 'width' || savedFitMode === 'height';
+    if (hasSavedFitMode) {
+      this.fitMode = savedFitMode;
+    }
     const prefsString = localStorage.getItem(PREFERENCES_STORAGE_KEY);
     if (prefsString) {
       try {
@@ -808,6 +822,9 @@ class UiStore {
         }
         if (prefs.upscaleMode) {
           this.setUpscaleMode(prefs.upscaleMode);
+        }
+        if (!hasSavedFitMode && (prefs.fitMode === 'width' || prefs.fitMode === 'height')) {
+          this.setFitMode(prefs.fitMode);
         }
         this.isThumbnailTagOverlayEnabled = Boolean(prefs.isThumbnailTagOverlayEnabled ?? true);
         this.isThumbnailFilenameOverlayEnabled = Boolean(prefs.isThumbnailFilenameOverlayEnabled ?? false); // eslint-disable-line prettier/prettier
@@ -864,6 +881,7 @@ class UiStore {
       thumbnailSize: this.thumbnailSize,
       thumbnailShape: this.thumbnailShape,
       upscaleMode: this.upscaleMode,
+      fitMode: this.fitMode,
       hotkeyMap: { ...this.hotkeyMap },
       isThumbnailFilenameOverlayEnabled: this.isThumbnailFilenameOverlayEnabled,
       isThumbnailTagOverlayEnabled: this.isThumbnailTagOverlayEnabled,

@@ -1,4 +1,5 @@
 import { action } from 'mobx';
+import SysPath from 'path';
 import React, { useEffect } from 'react';
 
 import { IconSet } from 'widgets/icons';
@@ -7,8 +8,10 @@ import { RendererMessenger } from '../../../ipc/renderer';
 import { useStore } from '../../contexts/StoreContext';
 import { DnDAttribute, DnDTagType, useTagDnD } from '../../contexts/TagDnDContext';
 import { ClientFile } from '../../entities/File';
+import { ClientStringSearchCriteria } from '../../entities/SearchCriteria';
 import { ClientTag } from '../../entities/Tag';
 import { LayoutMenuItems, SortMenuItems } from '../AppToolbar/Menus';
+import { LocationTreeItemRevealer } from '../Outliner/LocationsPanel';
 import {
   ExternalAppMenuItems,
   FileTagMenuItems,
@@ -146,7 +149,7 @@ export function useCommandHandler(
   select: (file: ClientFile, selectAdditive: boolean, selectRange: boolean) => void,
 ) {
   const dndData = useTagDnD();
-  const { uiStore } = useStore();
+  const { fileStore, uiStore } = useStore();
   const show = useContextMenu();
 
   useEffect(() => {
@@ -184,6 +187,21 @@ export function useCommandHandler(
     const handlePreview = action((event: Event) => {
       event.stopPropagation();
       const file = (event as CommandHandlerEvent<Payload>).detail.file;
+      const folderPath = fileStore.getFolderPreviewPath(file.id);
+      if (folderPath !== undefined) {
+        LocationTreeItemRevealer.instance.revealSubLocation(
+          file.locationId,
+          `${folderPath}${SysPath.sep}`,
+        );
+        uiStore.replaceSearchCriteria(
+          new ClientStringSearchCriteria(
+            'absolutePath',
+            `${folderPath}${SysPath.sep}`,
+            'startsWith',
+          ),
+        );
+        return;
+      }
       if (!file.isBroken) {
         uiStore.selectFile(file, true);
         uiStore.enableSlideMode();
@@ -310,7 +328,7 @@ export function useCommandHandler(
       el.removeEventListener(Selector.FileDragLeave, handleDragLeave, true);
       el.removeEventListener(Selector.FileDrop, handleDrop, true);
     };
-  }, [uiStore, dndData, select, show]);
+  }, [fileStore, uiStore, dndData, select, show]);
 }
 
 /**

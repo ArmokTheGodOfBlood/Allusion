@@ -2,7 +2,8 @@ export type OrderBy<T> =
   | {
       [K in keyof T]: K extends string ? K : never;
     }[keyof T]
-  | 'random';
+  | 'random'
+  | 'pageNumber';
 
 export const enum OrderDirection {
   Asc,

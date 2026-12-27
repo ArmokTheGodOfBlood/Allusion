@@ -46,6 +46,7 @@ const VirtualizedRenderer = observer(
     const scrollAnchor = useRef<HTMLDivElement>(null);
     const [startRenderIndex, setStartRenderIndex] = useState(0);
     const [endRenderIndex, setEndRenderIndex] = useState(0);
+    const previousSort = useRef({ orderBy: fileStore.orderBy, orderDirection: fileStore.orderDirection });
     const numImages = images.length;
     const { isSlideMode, firstItem } = uiStore;
 
@@ -138,6 +139,17 @@ const VirtualizedRenderer = observer(
       });
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [layoutUpdateDate]);
+
+    useLayoutEffect(() => {
+      if (
+        previousSort.current.orderBy !== fileStore.orderBy ||
+        previousSort.current.orderDirection !== fileStore.orderDirection
+      ) {
+        previousSort.current = { orderBy: fileStore.orderBy, orderDirection: fileStore.orderDirection };
+        if (wrapperRef.current) wrapperRef.current.scrollTop = 0;
+        uiStore.setFirstItem(0);
+      }
+    }, [fileStore.orderBy, fileStore.orderDirection, uiStore]);
 
     // When selection changes, scroll to last selected image. Nice when using cursor keys for navigation
     const fileSelectionSize = uiStore.fileSelection.size;

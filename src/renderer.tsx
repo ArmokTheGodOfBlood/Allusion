@@ -50,8 +50,11 @@ async function main(): Promise<void> {
 }
 
 async function runMainApp(db: Dexie, root: Root): Promise<void> {
-  const defaultBackupDirectory = await RendererMessenger.getDefaultBackupDirectory();
-  const backup = new BackupScheduler(db, defaultBackupDirectory);
+  const [defaultBackupDirectory, buildBackupDirectory] = await Promise.all([
+    RendererMessenger.getDefaultBackupDirectory(),
+    RendererMessenger.getBuildBackupDirectory(),
+  ]);
+  const backup = new BackupScheduler(db, defaultBackupDirectory, buildBackupDirectory);
   const [backend] = await Promise.all([
     Backend.init(db, () => backup.schedule()),
     fse.ensureDir(defaultBackupDirectory),
