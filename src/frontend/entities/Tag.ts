@@ -15,12 +15,13 @@ export class ClientTag {
   private saveHandler: IReactionDisposer;
 
   readonly id: ID;
+  tagId: ID;
   readonly dateAdded: Date;
   @observable name: string;
   @observable color: string;
   @observable isHidden: boolean;
   @observable private _parent: ClientTag | undefined;
-  readonly subTags = observable<ClientTag>([]);
+  subTags = observable<ClientTag>([]);
   // icon, (fileCount?)
 
   /** The amount of files that has this tag assigned to it
@@ -33,6 +34,7 @@ export class ClientTag {
   constructor(
     store: TagStore,
     id: ID,
+    tagId: ID,
     name: string,
     dateAdded: Date,
     color: string,
@@ -40,6 +42,7 @@ export class ClientTag {
   ) {
     this.store = store;
     this.id = id;
+    this.tagId = tagId;
     this.dateAdded = dateAdded;
     this.name = name;
     this.color = color;
@@ -140,16 +143,30 @@ export class ClientTag {
     this._parent = parent;
   }
 
-  @action.bound rename(name: string): void {
+  @action.bound tryRename(name: string): void {
     this.name = name;
+
+    if (this.tagId != this.id)
+      this.store.notifyTagChanged(this);
+    else {
+      const existedTag = this.store.tryGetTag_ByName(name)
+      if (existedTag != null)
+      { 
+        this.tagId = existedTag.id;
+        this.setColor(existedTag.color);
+        this.subTags = existedTag.subTags;
+        this.store.notifyTagChanged(this);
+      }
+    }
   }
 
   @action.bound setColor(color: string): void {
     this.color = color;
+    this.store.notifyTagChanged(this);
   }
 
   @action.bound insertSubTag(tag: ClientTag, at: number): boolean {
-    if (this === tag || this.isAncestor(tag) || tag.id === ROOT_TAG_ID) {
+    if (this.tagId === tag.tagId || this.isAncestor(tag) || tag.id === ROOT_TAG_ID) {
       return false;
     }
     // Move to different pos in same parent: Reorder tag.subTags and return
@@ -163,6 +180,7 @@ export class ClientTag {
       }
     } else {
       // Insert subTag into tag
+      this.store.notifyTagChanged(this);
       tag.parent.subTags.remove(tag);
       if (at >= 0 && at < this.subTags.length) {
         this.subTags.splice(at, 0, tag);
@@ -190,6 +208,7 @@ export class ClientTag {
   serialize(): TagDTO {
     return {
       id: this.id,
+      tagId: this.tagId,
       name: this.name,
       dateAdded: this.dateAdded,
       color: this.color,

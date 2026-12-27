@@ -275,7 +275,7 @@ export function useCommandHandler(
       event.stopPropagation();
       if (dndData.source !== undefined) {
         const dropFile = (event as CommandHandlerEvent<Payload>).detail.file;
-        const ctx = uiStore.getTagContextItems(dndData.source.id);
+        const ctx = uiStore.getTagContextItems(dndData.source.tagId);
 
         // Tag all selected files - unless the file that is being tagged is not selected
         const filesToTag = uiStore.fileSelection.has(dropFile) ? uiStore.fileSelection : [dropFile];

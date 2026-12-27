@@ -4,6 +4,7 @@ export const ROOT_TAG_ID = 'root';
 
 export type TagDTO = {
   id: ID;
+  tagId: ID;
   name: string;
   dateAdded: Date;
   color: string;

@@ -318,7 +318,7 @@ const TagItem = observer((props: ITagItemProps) => {
       </span>
       <Label
         text={nodeData.name}
-        setText={nodeData.rename}
+        setText={nodeData.tryRename}
         isEditing={isEditing}
         onSubmit={submit}
         tooltip={`${nodeData.path.join(' › ')} (${nodeData.fileCount})`}

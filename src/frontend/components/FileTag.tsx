@@ -25,6 +25,8 @@ const FileTags = observer(({ file }: IFileTagProp) => {
         value={`Create tag "${tagName}"`}
         icon={IconSet.TAG_ADD}
         onClick={async () => {
+          if (tagName.trim() == "")
+            return;
           const tag = await tagStore.create(tagStore.root, tagName);
           file.addTag(tag);
           resetTextBox();

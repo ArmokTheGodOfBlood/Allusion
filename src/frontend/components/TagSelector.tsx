@@ -74,7 +74,6 @@ const TagSelector = (props: TagSelectorProps) => {
       if (e.key === 'Backspace') {
         e.stopPropagation();
 
-        // Remove last item from selection with backspace
         if (isInputEmpty && selection.length > 0) {
           onDeselect(selection[selection.length - 1]);
         }
@@ -90,7 +89,6 @@ const TagSelector = (props: TagSelectorProps) => {
   );
 
   const handleBlur = useRef((e: React.FocusEvent<HTMLDivElement>) => {
-    // If anything is blurred, and the new focus is not the input nor the flyout, close the flyout
     const isFocusingOption =
       e.relatedTarget instanceof HTMLElement && e.relatedTarget.matches('div[role="row"]');
     if (isFocusingOption || e.relatedTarget === inputRef.current) {
@@ -111,12 +109,14 @@ const TagSelector = (props: TagSelectorProps) => {
 
   const toggleSelection = useCallback(
     (isSelected: boolean, tag: ClientTag) => {
-      if (!isSelected) {
-        onSelect(tag);
-      } else {
-        onDeselect(tag);
+      if (tag) {
+        if (!isSelected) {
+          onSelect(tag);
+        } else {
+          onDeselect(tag);
+        }
+        resetTextBox.current();
       }
-      resetTextBox.current();
     },
     [onDeselect, onSelect],
   );
@@ -222,22 +222,27 @@ const SuggestedTagsList = observer(
     const { id, query, selection, toggleSelection, resetTextBox, renderCreateOption } = props;
     const { tagStore } = useStore();
 
-    const suggestions = useMemo(
-      () =>
-        computed(() => {
-          if (query.length === 0) {
-            return tagStore.tagList;
-          } else {
-            const textLower = query.toLowerCase();
-            return tagStore.tagList.filter((t) => t.name.toLowerCase().includes(textLower));
-          }
-        }),
-      [query, tagStore],
-    ).get();
+    const suggestions = useMemo(() => {
+      if (query.length === 0) {
+        return []; // очищаем предложения при пустом запросе
+      } else {
+        const textLower = query.trim().toLowerCase(); // нормализуем запрос
+        // Фильтруем по частичному совпадению, чтобы тег содержал запрос
+        const filteredTags = tagStore.tagList.filter((t) => t?.name?.toLowerCase()?.includes(textLower));
+    
+        // Убираем дубликаты, основываясь на имени
+        const uniqueTags = filteredTags.filter((value, index, self) => 
+          index === self.findIndex((t) => t.name.toLowerCase() === value.name.toLowerCase())
+        );
+    
+        return uniqueTags;
+      }
+    }, [query, tagStore]);
 
     return (
       <Grid ref={ref} id={id} multiselectable>
         {suggestions.map((tag) => {
+          if (!tag) return null; // проверка на undefined
           const selected = selection.includes(tag);
           return (
             <TagOption
@@ -263,6 +268,8 @@ interface TagOptionProps {
 }
 
 export const TagOption = observer(({ id, tag, selected, toggleSelection }: TagOptionProps) => {
+  if (!tag) return null; // проверка на undefined
+
   const [path, hint] = useComputed(() => {
     const path = tag.path.join(' › ');
     const hint = path.slice(0, Math.max(0, path.length - tag.name.length - 3));

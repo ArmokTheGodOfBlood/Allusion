@@ -51,6 +51,7 @@ export default class Backend implements DataStorage {
       if (tagCount === 0) {
         await tags.put({
           id: ROOT_TAG_ID,
+          tagId: ROOT_TAG_ID,
           name: 'Root',
           dateAdded: new Date(),
           subTags: [],

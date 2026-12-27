@@ -1,5 +1,6 @@
 import { action, computed, makeObservable, observable } from 'mobx';
 
+import { reaction } from 'mobx';
 import { DataStorage } from '../../api/data-storage';
 import { generateId, ID } from '../../api/id';
 import { ROOT_TAG_ID, TagDTO } from '../../api/tag';
@@ -22,13 +23,25 @@ class TagStore {
     this.backend = backend;
     this.rootStore = rootStore;
 
+    
     makeObservable(this);
+
+    reaction(
+      () => this.changedTag,
+      (tag) => {
+        if (tag) {
+          this.updateCopiesData(tag);
+          this.changedTag = null;
+        }
+      }
+    );
   }
 
   async init(): Promise<void> {
     try {
       const fetchedTags = await this.backend.fetchTags();
       this.createTagGraph(fetchedTags);
+      
     } catch (err) {
       console.log('Could not load tags', err);
     }
@@ -87,18 +100,44 @@ class TagStore {
   }
 
   @action.bound async create(parent: ClientTag, tagName: string): Promise<ClientTag> {
-    const id = generateId();
-    const tag = new ClientTag(this, id, tagName, new Date(), '', false);
+    const elementId = generateId();
+    const tag = new ClientTag(this, elementId, elementId, tagName, new Date(), '', false);
     this.tagGraph.set(tag.id, tag);
     tag.setParent(parent);
     parent.subTags.push(tag);
     await this.backend.createTag(tag.serialize());
     return tag;
   }
+  @action.bound tryGetTag_ByName(tagName: string) : ClientTag | null {
+    const existingTag = Array.from(this.tagGraph.values()).find(
+      t => t.name.toLowerCase() === tagName.toLowerCase()
+    );    
+    if (existingTag) {
+      return existingTag;
+    }
+    return null;
+  }
+
+  @observable changedTag: ClientTag | null = null;
+  
+  @action.bound notifyTagChanged(tag: ClientTag) {
+    this.changedTag = tag;
+  }
+  @action.bound updateCopiesData(updatedTag: ClientTag) {
+    const existingTags = Array.from(this.tagGraph.values()).filter(
+      t => t.tagId === updatedTag.tagId
+    );
+  
+    existingTags.forEach(existingTag => {
+      existingTag.name = updatedTag.name;
+      existingTag.color = updatedTag.color;
+    });
+  }
 
   @action findByName(name: string): ClientTag | undefined {
-    return this.tagList.find((t) => t.name === name);
+    return this.tagList.find((t) => t.name === name && t.id === t.tagId);
   }
+
 
   @action.bound async delete(tag: ClientTag): Promise<void> {
     const {
@@ -161,10 +200,10 @@ class TagStore {
 
   @action private createTagGraph(backendTags: TagDTO[]) {
     // Create tags
-    for (const { id, name, dateAdded, color, isHidden } of backendTags) {
+    for (const { id, tagId, name, dateAdded, color, isHidden } of backendTags) {
       // Create entity and set properties
       // We have to do this because JavaScript does not allow multiple constructor.
-      const tag = new ClientTag(this, id, name, dateAdded, color, isHidden);
+      const tag = new ClientTag(this, id, tagId, name, dateAdded, color, isHidden);
       // Add to index
       this.tagGraph.set(tag.id, tag);
     }
