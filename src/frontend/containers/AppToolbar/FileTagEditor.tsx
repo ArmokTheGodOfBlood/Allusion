@@ -1,4 +1,4 @@
-import { computed, IComputedValue, runInAction } from 'mobx';
+import { action, computed, IComputedValue, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import React, {
   ForwardedRef,
@@ -47,6 +47,7 @@ export default FileTagEditor;
 const TagEditor = () => {
   const { uiStore } = useStore();
   const [inputText, setInputText] = useState('');
+  const [importance, setImportance] = useState('');
 
   const counter = useComputed(() => {
     // Count how often tags are used
@@ -143,21 +144,33 @@ const TagEditor = () => {
       aria-expanded="true"
       aria-owns={POPUP_ID}
     >
-      <input
-        type="text"
-        spellCheck={false}
-        value={inputText}
-        aria-autocomplete="list"
-        onChange={handleInput}
-        onKeyDown={handleKeyDown}
-        className="input"
-        aria-controls={POPUP_ID}
-        aria-activedescendant={activeDescendant}
-        ref={inputRef}
-      />
+      <div className="tag-editor-input-row">
+        <input
+          type="text"
+          spellCheck={false}
+          value={inputText}
+          aria-autocomplete="list"
+          onChange={handleInput}
+          onKeyDown={handleKeyDown}
+          className="input"
+          aria-controls={POPUP_ID}
+          aria-activedescendant={activeDescendant}
+          ref={inputRef}
+        />
+        <input
+          type="text"
+          value={importance}
+          aria-label="Tag importance"
+          placeholder="Importance"
+          className="input"
+          onChange={(event) => setImportance(event.target.value)}
+          onKeyDown={(event) => event.stopPropagation()}
+        />
+      </div>
       <MatchingTagsList
         ref={gridRef}
         inputText={inputText}
+        importance={importance}
         counter={counter}
         resetTextBox={resetTextBox}
       />
@@ -168,13 +181,14 @@ const TagEditor = () => {
 
 interface MatchingTagsListProps {
   inputText: string;
+  importance: string;
   counter: IComputedValue<Map<ClientTag, number>>;
   resetTextBox: () => void;
 }
 
 const MatchingTagsList = observer(
   React.forwardRef(function MatchingTagsList(
-    { inputText, counter, resetTextBox }: MatchingTagsListProps,
+    { inputText, importance, counter, resetTextBox }: MatchingTagsListProps,
     ref: ForwardedRef<HTMLDivElement>,
   ) {
     const { tagStore, uiStore } = useStore();
@@ -192,10 +206,10 @@ const MatchingTagsList = observer(
       [inputText, tagStore],
     ).get();
 
-    const toggleSelection = useAction((isSelected: boolean, tag: ClientTag) => {
+    const toggleSelection = action((isSelected: boolean, tag: ClientTag) => {
       const operation = isSelected
         ? (f: ClientFile) => f.removeTag(tag)
-        : (f: ClientFile) => f.addTag(tag);
+        : (f: ClientFile) => f.addTag(tag, importance || undefined);
       uiStore.fileSelection.forEach(operation);
       resetTextBox();
     });
@@ -216,6 +230,7 @@ const MatchingTagsList = observer(
         })}
         <CreateOption
           inputText={inputText}
+          importance={importance}
           hasMatches={matches.length > 0}
           resetTextBox={resetTextBox}
         />
@@ -226,23 +241,24 @@ const MatchingTagsList = observer(
 
 interface CreateOptionProps {
   inputText: string;
+  importance: string;
   hasMatches: boolean;
   resetTextBox: () => void;
 }
 
-const CreateOption = ({ inputText, hasMatches, resetTextBox }: CreateOptionProps) => {
+const CreateOption = ({ inputText, importance, hasMatches, resetTextBox }: CreateOptionProps) => {
   const { tagStore, uiStore } = useStore();
 
   const createTag = useCallback(async () => {
     const newTag = await tagStore.create(tagStore.root, inputText);
     runInAction(() => {
       for (const f of uiStore.fileSelection) {
-        f.addTag(newTag);
+        f.addTag(newTag, importance || undefined);
       }
     });
     resetTextBox();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inputText, resetTextBox]);
+  }, [importance, inputText, resetTextBox]);
 
   if (inputText.length === 0) {
     return null;

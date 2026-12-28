@@ -20,6 +20,7 @@ export const enum DnDAttribute {
 // ----------- Tag -----------------
 export type ITagDnDData = IDnDData<ClientTag> & {
   target: ClientFile | undefined;
+  importance?: string;
 };
 
 export const DnDTagType = 'tag';

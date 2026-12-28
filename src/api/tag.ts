@@ -9,6 +9,8 @@ export type TagDTO = {
   dateAdded: Date;
   color: string;
   subTags: ID[];
+  /** Tags that directly point to this tag. Missing in databases created before graph tags. */
+  parentIds?: ID[];
   /** Whether any files with this tag should be hidden */
   isHidden: boolean;
 };

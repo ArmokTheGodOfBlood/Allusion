@@ -14,7 +14,9 @@ import Outliner from './Outliner';
 
 const Main = () => {
   const { uiStore } = useStore();
-  const data = useRef(observable({ source: undefined, target: undefined }));
+  const data = useRef(
+    observable({ source: undefined, target: undefined, importance: undefined as string | undefined }),
+  );
 
   useEffect(() => {
     const handleDragEnd = action((event: DragEvent) => {

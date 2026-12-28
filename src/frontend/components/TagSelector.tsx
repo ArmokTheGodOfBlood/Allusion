@@ -23,6 +23,8 @@ export interface TagSelectorProps {
   onDeselect: (item: ClientTag) => void;
   onTagClick?: (item: ClientTag) => void;
   onClear: () => void;
+  getImportance?: (tag: ClientTag) => string | undefined;
+  inlineInputAccessory?: ReactElement;
   disabled?: boolean;
   extraIconButtons?: ReactElement;
   renderCreateOption?: (
@@ -41,6 +43,8 @@ const TagSelector = (props: TagSelectorProps) => {
     onTagClick,
     showTagContextMenu,
     onClear,
+    getImportance,
+    inlineInputAccessory,
     disabled,
     extraIconButtons,
     renderCreateOption,
@@ -143,6 +147,7 @@ const TagSelector = (props: TagSelectorProps) => {
                 <SelectedTag
                   key={t.id}
                   tag={t}
+                  importance={getImportance?.(t)}
                   onDeselect={onDeselect}
                   onTagClick={onTagClick}
                   showContextMenu={showTagContextMenu}
@@ -160,6 +165,7 @@ const TagSelector = (props: TagSelectorProps) => {
                 ref={inputRef}
                 onFocus={handleFocus}
               />
+              {inlineInputAccessory}
             </div>
             {extraIconButtons}
             <IconButton icon={IconSet.CLOSE} text="Clear" onClick={clearSelection} />
@@ -184,16 +190,17 @@ export { TagSelector };
 
 interface SelectedTagProps {
   tag: ClientTag;
+  importance?: string;
   onDeselect: (item: ClientTag) => void;
   onTagClick?: (item: ClientTag) => void;
   showContextMenu?: (e: React.MouseEvent<HTMLElement>, item: ClientTag) => void;
 }
 
 const SelectedTag = observer((props: SelectedTagProps) => {
-  const { tag, onDeselect, onTagClick, showContextMenu } = props;
+  const { tag, importance, onDeselect, onTagClick, showContextMenu } = props;
   return (
     <Tag
-      text={tag.name}
+      text={importance ? `${tag.name} (${importance})` : tag.name}
       color={tag.viewColor}
       onRemove={() => onDeselect(tag)}
       onClick={onTagClick !== undefined ? () => onTagClick(tag) : undefined}

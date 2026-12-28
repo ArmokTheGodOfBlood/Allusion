@@ -125,7 +125,7 @@ const DnDHelper = createDragReorderHelper('tag-dnd-preview', DnDTagType);
 
 const TagItem = observer((props: ITagItemProps) => {
   const { nodeData, dispatch, expansion, isEditing, submit, pos, select } = props;
-  const { uiStore } = useStore();
+  const { uiStore, tagStore } = useStore();
   const dndData = useTagDnD();
 
   const show = useContextMenu();
@@ -242,6 +242,7 @@ const TagItem = observer((props: ITagItemProps) => {
           } else {
             nodeData.parent.insertSubTag(dndData.source, pos + relativeMovePos);
           }
+          tagStore.refetchFiles();
         }
       });
 
@@ -250,7 +251,7 @@ const TagItem = observer((props: ITagItemProps) => {
         setExpandTimeoutId(undefined);
       }
     },
-    [dispatch, dndData, expandTimeoutId, expansion, nodeData, pos, uiStore],
+    [dispatch, dndData, expandTimeoutId, expansion, nodeData, pos, tagStore, uiStore],
   );
 
   const handleSelect = useCallback(
@@ -418,27 +419,34 @@ const customKeys = (
   }
 };
 
-const mapTag = (tag: ClientTag): ITreeItem => ({
-  id: tag.id,
-  label: TagItemLabel,
-  children: tag.subTags.map(mapTag),
-  nodeData: tag,
-  isExpanded,
-  isSelected,
-  className: tag.isSearched ? 'searched' : undefined,
-});
+const mapTag = (tag: ClientTag, ancestors = new Set<string>(), path = ''): ITreeItem => {
+  const nextAncestors = new Set(ancestors).add(tag.id);
+  const itemPath = `${path}/${tag.id}`;
+  return {
+    id: itemPath,
+    label: TagItemLabel,
+    children: tag.subTags
+      .filter((child) => !nextAncestors.has(child.id))
+      .map((child) => mapTag(child, nextAncestors, itemPath)),
+    nodeData: tag,
+    isExpanded,
+    isSelected,
+    className: tag.isSearched ? 'searched' : undefined,
+  };
+};
 
 const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
   const { tagStore, uiStore } = useStore();
+  const dndData = useTagDnD();
   const root = tagStore.root;
+  const [importance, setImportance] = useState(dndData.importance ?? '');
+  const [hideRootDuplicates, setHideRootDuplicates] = useState(false);
   const [state, dispatch] = useReducer(reducer, {
     expansion: {},
     editableNode: undefined,
     deletableNode: undefined,
     mergableNode: undefined,
   });
-  const dndData = useTagDnD();
-
   /** Header and Footer drop zones of the root node */
   const handleDragOverAndLeave = useAction((event: React.DragEvent<HTMLDivElement>) => {
     if (dndData.source !== undefined) {
@@ -517,12 +525,17 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
       .catch((err) => console.log('Could not create tag', err)),
   );
 
+  const visibleRootTags = hideRootDuplicates
+    ? root.subTags.filter((tag) => tag.parents.every((parent) => parent === root))
+    : root.subTags;
+
   const handleDrop = useAction(() => {
     if (dndData.source?.isSelected) {
       uiStore.moveSelectedTagItems(ROOT_TAG_ID);
     } else if (dndData.source !== undefined) {
       const { root } = tagStore;
       root.insertSubTag(dndData.source, root.subTags.length);
+      tagStore.refetchFiles();
     }
   });
 
@@ -587,11 +600,34 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
               tooltip="Add a new tag"
             />
           )}
+          <input
+            type="text"
+            value={importance}
+            aria-label="Tag importance"
+            placeholder="Importance"
+            className="input"
+            style={{ width: '6rem', flex: '0 0 6rem', marginLeft: '0.25rem' }}
+            onChange={(event) => {
+              setImportance(event.target.value);
+              dndData.importance = event.target.value;
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          />
+          <ToolbarButton
+            icon={hideRootDuplicates ? IconSet.HIDDEN : IconSet.TREE_LIST}
+            text={hideRootDuplicates ? 'Show root duplicates' : 'Hide root duplicates'}
+            tooltip={
+              hideRootDuplicates
+                ? 'Show tags with other parents in the root list'
+                : 'Show tags with other parents only under their parents'
+            }
+            onClick={() => setHideRootDuplicates((hidden) => !hidden)}
+          />
         </Toolbar>
       }
       {...props}
     >
-      {root.subTags.length === 0 ? (
+      {visibleRootTags.length === 0 ? (
         <div className="tree-content-label" style={{ padding: '0.25rem' }}>
           {/* <span className="pre-icon">{IconSet.INFO}</span> */}
           {/* No tags or collections created yet */}
@@ -602,7 +638,7 @@ const TagsTree = observer((props: Partial<MultiSplitPaneProps>) => {
           multiSelect
           id="tag-hierarchy"
           className={uiStore.tagSelection.size > 0 ? 'selected' : undefined}
-          children={root.subTags.map(mapTag)}
+          children={visibleRootTags.map((tag) => mapTag(tag))}
           treeData={treeData}
           toggleExpansion={toggleExpansion}
           onBranchKeyDown={handleBranchOnKeyDown}

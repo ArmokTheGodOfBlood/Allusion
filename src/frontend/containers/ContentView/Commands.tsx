@@ -300,7 +300,7 @@ export function useCommandHandler(
 
         for (const tag of ctx) {
           for (const file of filesToTag) {
-            file.addTag(tag);
+            file.addTag(tag, dndData.importance || undefined);
           }
         }
       }

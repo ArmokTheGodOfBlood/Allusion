@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 
 import { Row } from 'widgets';
 import { IconSet } from 'widgets/icons';
@@ -16,6 +16,8 @@ interface IFileTagProp {
 
 const FileTags = observer(({ file }: IFileTagProp) => {
   const { tagStore } = useStore();
+  const [importance, setImportance] = useState('');
+  const tagImportance = new Map(file.tagImportance.entries());
 
   const renderCreateOption = useCallback(
     (tagName: string, resetTextBox: () => void) => (
@@ -28,12 +30,12 @@ const FileTags = observer(({ file }: IFileTagProp) => {
           if (tagName.trim() == "")
             return;
           const tag = await tagStore.create(tagStore.root, tagName);
-          file.addTag(tag);
+          file.addTag(tag, importance || undefined);
           resetTextBox();
         }}
       />
     ),
-    [file, tagStore],
+    [file, importance, tagStore],
   );
 
   const show = useContextMenu();
@@ -57,7 +59,21 @@ const FileTags = observer(({ file }: IFileTagProp) => {
       selection={Array.from(file.tags)}
       onClear={file.clearTags}
       onDeselect={file.removeTag}
-      onSelect={file.addTag}
+      onSelect={(tag) => file.addTag(tag, importance || undefined)}
+      inlineInputAccessory={
+        <input
+          type="text"
+          value={importance}
+          aria-label="Tag importance"
+          placeholder="Importance"
+          className="input"
+          style={{ width: '7rem', flex: '0 0 7rem', margin: '0.125rem' }}
+          onChange={(event) => setImportance(event.target.value)}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        />
+      }
+      getImportance={(tag) => tagImportance.get(tag.id)}
       renderCreateOption={renderCreateOption}
       showTagContextMenu={handleTagContextMenu}
       multiline

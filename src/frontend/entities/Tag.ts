@@ -1,9 +1,30 @@
 import { IReactionDisposer, action, computed, makeObservable, observable, reaction } from 'mobx';
 
-import { MAX_TAG_DEPTH } from '../../../common/config';
 import { ID } from '../../api/id';
 import { ROOT_TAG_ID, TagDTO } from '../../api/tag';
 import TagStore from '../stores/TagStore';
+
+const lightenColor = (color: string, depth: number): string => {
+  const match = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(color);
+  if (!match) return color;
+
+  const source =
+    match[1].length === 3
+      ? match[1]
+          .split('')
+          .map((digit) => digit + digit)
+          .join('')
+      : match[1];
+  const lightenAmount = 1 - Math.pow(0.85, depth);
+  const channels = [0, 2, 4].map((offset) => parseInt(source.slice(offset, offset + 2), 16));
+  return `#${channels
+    .map((channel) =>
+      Math.round(channel + (255 - channel) * lightenAmount)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+};
 
 /**
  * A Tag as it is stored in the Client.
@@ -20,7 +41,7 @@ export class ClientTag {
   @observable name: string;
   @observable color: string;
   @observable isHidden: boolean;
-  @observable private _parent: ClientTag | undefined;
+  parents = observable<ClientTag>([]);
   subTags = observable<ClientTag>([]);
   // icon, (fileCount?)
 
@@ -65,45 +86,37 @@ export class ClientTag {
 
   /** Get actual tag objects based on the IDs retrieved from the backend */
   @computed get parent(): ClientTag {
-    if (this._parent === undefined) {
-      console.warn('Tag does not have a parent', this);
-      return this.store.root;
-    }
-    return this._parent;
+    return this.parents[0] ?? (this.id === ROOT_TAG_ID ? this : this.store.root);
   }
 
   /** Returns this tag and all of its sub-tags ordered depth-first */
   @action getSubTree(): Generator<ClientTag> {
-    function* tree(tag: ClientTag, depth: number): Generator<ClientTag> {
-      if (depth > MAX_TAG_DEPTH) {
-        console.error('Subtree has too many tags. Is there a cycle in the tag tree?', tag);
-        return;
-      }
-
+    function* tree(tag: ClientTag, visited: Set<ID>): Generator<ClientTag> {
+      if (visited.has(tag.id)) return;
+      visited.add(tag.id);
       yield tag;
       for (const subTag of tag.subTags) {
-        yield* tree(subTag, depth + 1);
+        yield* tree(subTag, visited);
       }
     }
-    return tree(this, 0);
+    return tree(this, new Set<ID>());
   }
 
   /** Returns this tag and all its ancestors (excluding root tag). */
   @action getAncestors(): Generator<ClientTag> {
-    function* ancestors(tag: ClientTag, depth: number): Generator<ClientTag> {
-      if (depth > MAX_TAG_DEPTH) {
-        console.error('Tag has too many ancestors. Is there a cycle in the tag tree?', tag);
-      } else if (tag.id !== ROOT_TAG_ID) {
-        yield tag;
-        yield* ancestors(tag.parent, depth + 1);
-      }
+    function* ancestors(tag: ClientTag, visited: Set<ID>): Generator<ClientTag> {
+      if (tag.id === ROOT_TAG_ID || visited.has(tag.id)) return;
+      visited.add(tag.id);
+      yield tag;
+      for (const parent of tag.parents) yield* ancestors(parent, visited);
     }
-    return ancestors(this, 0);
+    return ancestors(this, new Set<ID>());
   }
 
   /** Returns the tags up the hierarchy from this tag, excluding the root tag */
   @computed get path(): string[] {
-    return Array.from(this.getAncestors(), (t) => t.name).reverse();
+    if (this.id === ROOT_TAG_ID) return [];
+    return [...this.parent.path, this.name];
   }
 
   get isSelected(): boolean {
@@ -111,10 +124,23 @@ export class ClientTag {
   }
 
   @computed get viewColor(): string {
-    for (const tag of this.getAncestors()) {
-      if (tag.color !== 'inherit') {
-        return tag.color;
+    if (this.color && this.color !== 'inherit') {
+      return this.color;
+    }
+
+    const visited = new Set<ID>([this.id]);
+    let parents = this.parents.map((tag) => ({ tag, depth: 1 }));
+    while (parents.length > 0) {
+      const nextParents: Array<{ tag: ClientTag; depth: number }> = [];
+      for (const { tag, depth } of parents) {
+        if (visited.has(tag.id)) continue;
+        visited.add(tag.id);
+        if (tag.color && tag.color !== 'inherit') {
+          return lightenColor(tag.color, depth);
+        }
+        nextParents.push(...tag.parents.map((parent) => ({ tag: parent, depth: depth + 1 })));
       }
+      parents = nextParents;
     }
     return this.color;
   }
@@ -131,7 +157,7 @@ export class ClientTag {
     if (this === tag) {
       return false;
     }
-    for (const ancestor of this.parent.getAncestors()) {
+    for (const ancestor of this.getAncestors()) {
       if (ancestor === tag) {
         return true;
       }
@@ -140,7 +166,22 @@ export class ClientTag {
   }
 
   @action setParent(parent: ClientTag): void {
-    this._parent = parent;
+    if (this.id === ROOT_TAG_ID) return;
+    this.addParent(parent);
+  }
+
+  @action.bound addParent(parent: ClientTag, at = -1): boolean {
+    if (parent === this || parent.tagId === this.tagId || parent.isAncestor(this)) return false;
+    if (this.parents.includes(parent)) return true;
+    if (at >= 0 && at < parent.subTags.length) parent.subTags.splice(at, 0, this);
+    else parent.subTags.push(this);
+    this.parents.push(parent);
+    return true;
+  }
+
+  @action.bound removeParent(parent: ClientTag): void {
+    this.parents.remove(parent);
+    parent.subTags.remove(this);
   }
 
   @action.bound tryRename(name: string): void {
@@ -154,40 +195,43 @@ export class ClientTag {
       { 
         this.tagId = existedTag.id;
         this.setColor(existedTag.color);
-        this.subTags = existedTag.subTags;
+        for (const subTag of existedTag.subTags) subTag.addParent(this);
         this.store.notifyTagChanged(this);
       }
     }
   }
 
   @action.bound setColor(color: string): void {
+    const previousColor = this.color;
     this.color = color;
     this.store.notifyTagChanged(this);
+
+    // Older versions copied a parent's color into its direct children. Convert
+    // those matching child colors to inheritance so they can use the new tint.
+    for (const subTag of this.subTags) {
+      if (
+        subTag.color &&
+        subTag.color !== 'inherit' &&
+        (subTag.color === previousColor || subTag.color === color)
+      ) {
+        subTag.setColor('inherit');
+      }
+    }
   }
 
   @action.bound insertSubTag(tag: ClientTag, at: number): boolean {
     if (this.tagId === tag.tagId || this.isAncestor(tag) || tag.id === ROOT_TAG_ID) {
       return false;
     }
-    // Move to different pos in same parent: Reorder tag.subTags and return
-    if (this === tag.parent) {
-      const currentIndex = this.subTags.indexOf(tag);
+    const currentIndex = this.subTags.indexOf(tag);
+    if (currentIndex >= 0) {
       if (currentIndex !== at && at >= 0 && at <= this.subTags.length) {
-        // If moving below current position, take into account removing self affecting the index
         const newIndex = currentIndex < at ? at - 1 : at;
         this.subTags.remove(tag);
         this.subTags.splice(newIndex, 0, tag);
       }
     } else {
-      // Insert subTag into tag
-      this.store.notifyTagChanged(this);
-      tag.parent.subTags.remove(tag);
-      if (at >= 0 && at < this.subTags.length) {
-        this.subTags.splice(at, 0, tag);
-      } else {
-        this.subTags.push(tag);
-      }
-      tag.setParent(this);
+      return tag.addParent(this, at);
     }
     return true;
   }
@@ -213,6 +257,7 @@ export class ClientTag {
       dateAdded: this.dateAdded,
       color: this.color,
       subTags: this.subTags.map((subTag) => subTag.id),
+      parentIds: this.parents.map((parent) => parent.id),
       isHidden: this.isHidden,
     };
   }

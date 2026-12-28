@@ -149,7 +149,7 @@ async function runMainApp(db: Dexie, root: Root): Promise<void> {
           }
         }),
       );
-      tags.forEach(clientFile.addTag);
+      tags.forEach((tag) => clientFile.addTag(tag));
     } else {
       throw new Error('Could not find image to set tags for ' + filePath);
     }

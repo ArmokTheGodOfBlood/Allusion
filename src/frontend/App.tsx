@@ -36,6 +36,20 @@ const App = observer(() => {
     return () => window.removeEventListener('keydown', uiStore.processGlobalShortCuts);
   }, [uiStore.processGlobalShortCuts]);
 
+  useEffect(() => {
+    const handleMouseBack = (event: MouseEvent) => {
+      // Chromium reports the browser back side button as button 3.
+      if (event.button === 3 && !uiStore.isSlideMode) {
+        event.preventDefault();
+        event.stopPropagation();
+        uiStore.goBackToPreviousQuery();
+      }
+    };
+
+    window.addEventListener('auxclick', handleMouseBack, true);
+    return () => window.removeEventListener('auxclick', handleMouseBack, true);
+  }, [uiStore]);
+
   // Automatically expand outliner when detecting a drag event
   const openOutlinerOnDragEnter = useCallback(() => {
     if (!isOutlinerOpen) {

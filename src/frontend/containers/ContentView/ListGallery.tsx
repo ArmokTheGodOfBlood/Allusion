@@ -78,11 +78,20 @@ const ListGallery = observer(({ contentRect, select, lastSelectionIndex }: Galle
   }, [isSlideMode, firstItem]);
 
   useLayoutEffect(() => {
+    if (!isSlideMode) {
+      ref.current?.scrollToItem(firstItem, 'start');
+    }
+  }, [fileStore.fileListLastModified, firstItem, isSlideMode]);
+
+  useLayoutEffect(() => {
     if (
       previousSort.current.orderBy !== fileStore.orderBy ||
       previousSort.current.orderDirection !== fileStore.orderDirection
     ) {
       previousSort.current = { orderBy: fileStore.orderBy, orderDirection: fileStore.orderDirection };
+      if (uiStore.shouldPreserveScrollForSortChange()) {
+        return;
+      }
       ref.current?.scrollToItem(0, 'start');
       uiStore.setFirstItem(0);
     }

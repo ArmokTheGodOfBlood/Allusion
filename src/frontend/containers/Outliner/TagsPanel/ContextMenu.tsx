@@ -85,7 +85,6 @@ interface IContextMenuProps {
 export const TagItemContextMenu = observer((props: IContextMenuProps) => {
   const { tag, dispatch, pos } = props;
   const { tagStore, uiStore } = useStore();
-  const ctxTags = uiStore.getTagContextItems(tag.id);
 
   return (
     <Menu>
@@ -113,7 +112,6 @@ export const TagItemContextMenu = observer((props: IContextMenuProps) => {
         onClick={() => dispatch(Factory.confirmMerge(tag))}
         text="Merge with"
         icon={IconSet.TAG_GROUP}
-        disabled={ctxTags.some((tag) => tag.subTags.length > 0)}
       />
       <MenuItem
         onClick={() => dispatch(Factory.confirmDeletion(tag))}
@@ -123,6 +121,21 @@ export const TagItemContextMenu = observer((props: IContextMenuProps) => {
       <MenuDivider />
       <ColorPickerMenu tag={tag} />
       <MenuDivider />
+      {tag.parents.length > 1 && (
+        <MenuSubItem text="Remove parent link" icon={IconSet.TAG_GROUP}>
+          {tag.parents.map((parent) => (
+            <MenuItem
+              key={parent.id}
+              text={parent.path.join(' › ') || 'Root'}
+              onClick={() => {
+                tag.removeParent(parent);
+                if (tag.parents.length === 0) tag.addParent(tagStore.root);
+                tagStore.refetchFiles();
+              }}
+            />
+          ))}
+        </MenuSubItem>
+      )}
       <MenuItem
         onClick={() =>
           tag.isSelected

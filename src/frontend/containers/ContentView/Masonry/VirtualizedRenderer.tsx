@@ -146,6 +146,9 @@ const VirtualizedRenderer = observer(
         previousSort.current.orderDirection !== fileStore.orderDirection
       ) {
         previousSort.current = { orderBy: fileStore.orderBy, orderDirection: fileStore.orderDirection };
+        if (uiStore.shouldPreserveScrollForSortChange()) {
+          return;
+        }
         if (wrapperRef.current) wrapperRef.current.scrollTop = 0;
         uiStore.setFirstItem(0);
       }

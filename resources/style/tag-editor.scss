@@ -24,11 +24,26 @@
   //   could figure out the CSS: we need something like min-height: calc(max(1.5rem, min(fit-content, 3.5rem)))
   //   maybe with the fit-content() property coming soon? https://developer.mozilla.org/en-US/docs/Web/CSS/min-height#:~:text=5.0-,fit%2Dcontent(),-Experimental
 
-  > input {
+  > .tag-editor-input-row {
     margin: 0.5rem;
-    width: auto;
-    height: auto;
-    min-height: fit-content; // prevents weird slight resize when checklist shrinks when resizing parent
+    display: flex;
+    gap: 0.25rem;
+
+    > input {
+      margin: 0;
+      width: auto;
+      height: auto;
+      min-height: fit-content;
+    }
+
+    > input:first-child {
+      flex: 1 1 15ch;
+      min-width: 0;
+    }
+
+    > input:last-child {
+      flex: 0 0 7rem;
+    }
   }
 
   // Checklist of all available tags

@@ -54,7 +54,7 @@ export const TagRemoval = observer((props: IRemovalProps<ClientTag>) => {
   const { uiStore } = useStore();
   const { object } = props;
   const tagsToRemove = Array.from(
-    object.isSelected ? uiStore.tagSelection : object.getSubTree(),
+    object.isSelected ? uiStore.tagSelection : [object],
     (t) => <Tag key={t.id} text={t.name} color={t.viewColor} />,
   );
 
@@ -64,7 +64,7 @@ export const TagRemoval = observer((props: IRemovalProps<ClientTag>) => {
     <RemovalAlert
       open
       title={text}
-      information="Deleting tags or collections will permanently remove them from Allusion."
+      information="Selected tags will be removed. Their children stay connected to any other parents, or move to the root if they have no other parent."
       body={
         tagsToRemove.length > 0 && (
           <div id="tag-remove-overview">

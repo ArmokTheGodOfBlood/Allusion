@@ -79,7 +79,12 @@ export default class Backend implements DataStorage {
       return fileOrder === OrderDirection.Desc ? items.reverse() : items;
     }
 
-    const collection = this.#files.orderBy(order);
+    if (order === 'dateCreated') {
+      const items = await this.#files.toArray();
+      return items.sort((a, b) => compareDateCreated(a, b, fileOrder));
+    }
+
+    const collection = this.#files.orderBy(order as keyof FileDTO);
     const items = await collection.toArray();
 
     if (fileOrder === OrderDirection.Desc) {
@@ -128,10 +133,14 @@ export default class Backend implements DataStorage {
       const items = (await collection.toArray()).sort(comparePageNumber);
       return fileOrder === OrderDirection.Desc ? items.reverse() : items;
     }
+    if (order === 'dateCreated') {
+      const items = await collection.toArray();
+      return items.sort((a, b) => compareDateCreated(a, b, fileOrder));
+    }
     // table.reverse() can be an order of magnitude slower than a javascript .reverse() call
     // (tested at ~5000 items, 500ms instead of 100ms)
     // easy to verify here https://jsfiddle.net/dfahlander/xf2zrL4p
-    const items = await collection.sortBy(order);
+    const items = await collection.sortBy(order as keyof FileDTO);
 
     if (fileOrder === OrderDirection.Desc) {
       return items.reverse();
@@ -194,7 +203,10 @@ export default class Backend implements DataStorage {
         .anyOf(tags)
         .distinct()
         // Remove tags from files
-        .modify((file) => retainArray(file.tags, (tag) => !deletedTags.has(tag)));
+        .modify((file) => {
+          retainArray(file.tags, (tag) => !deletedTags.has(tag));
+          for (const tagId of deletedTags) delete file.tagImportance?.[tagId];
+        });
       // Remove tag from db
       this.#tags.bulkDelete(tags);
     });
@@ -212,11 +224,14 @@ export default class Backend implements DataStorage {
           const tagToBeRemovedIndex = file.tags.findIndex((tag) => tag === tagToBeRemoved);
 
           if (tagToBeRemovedIndex !== -1) {
-            file.tags[tagToBeRemovedIndex] = tagToMergeWith;
-            // Might contain duplicates if the tag to be merged with was already on the file, so remove duplicates.
-            retainArray(
-              file.tags.slice(tagToBeRemovedIndex + 1),
-              (tag) => tag !== tagToMergeWith || tag !== tagToBeRemoved,
+            const importance = file.tagImportance?.[tagToBeRemoved];
+            if (importance !== undefined) {
+              file.tagImportance ??= {};
+              file.tagImportance[tagToMergeWith] ??= importance;
+              delete file.tagImportance[tagToBeRemoved];
+            }
+            file.tags = Array.from(
+              new Set(file.tags.map((tag) => (tag === tagToBeRemoved ? tagToMergeWith : tag))),
             );
           }
         });
@@ -305,6 +320,26 @@ function comparePageNumber(a: FileDTO, b: FileDTO): number {
   if (aPage !== undefined) return -1;
   if (bPage !== undefined) return 1;
   return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+function compareDateCreated(a: FileDTO, b: FileDTO, direction: OrderDirection): number {
+  const timestamp = (value: unknown): number | undefined => {
+    if (value === undefined || value === null || value === '') return undefined;
+    const time =
+      value instanceof Date ? value.getTime() : new Date(value as string | number).getTime();
+    return Number.isFinite(time) ? time : undefined;
+  };
+
+  const aTime = timestamp(a.dateCreated);
+  const bTime = timestamp(b.dateCreated);
+  if (aTime === undefined) return bTime === undefined ? 0 : 1;
+  if (bTime === undefined) return -1;
+
+  const dateOrder = direction === OrderDirection.Desc ? bTime - aTime : aTime - bTime;
+  return (
+    dateOrder ||
+    a.absolutePath.localeCompare(b.absolutePath, undefined, { numeric: true, sensitivity: 'base' })
+  );
 }
 
 type SearchConjunction = 'and' | 'or';

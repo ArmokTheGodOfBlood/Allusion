@@ -204,12 +204,19 @@ class FileStore {
     this.setOrderDirection(
       this.orderDirection === OrderDirection.Desc ? OrderDirection.Asc : OrderDirection.Desc,
     );
+    this.rootStore.uiStore.updateActiveQueryHistoryState();
     this.refetch();
   }
 
   @action.bound orderFilesBy(prop: OrderBy<FileDTO> = 'dateAdded'): void {
     this.setOrderBy(prop);
+    this.rootStore.uiStore.updateActiveQueryHistoryState();
     this.refetch();
+  }
+
+  @action.bound restoreOrder(orderBy: OrderBy<FileDTO>, orderDirection: OrderDirection): void {
+    this.setOrderBy(orderBy);
+    this.setOrderDirection(orderDirection);
   }
 
   @action.bound setContentQuery(): void {
@@ -551,7 +558,7 @@ class FileStore {
     for (const id of ids) {
       const tag = this.rootStore.tagStore.get(id);
       if (tag !== undefined) {
-        tags.add(tag);
+        for (const ancestor of tag.getAncestors()) tags.add(ancestor);
       }
     }
     return tags;
@@ -590,6 +597,7 @@ class FileStore {
         // BACKWARDS_COMPATIBILITY: orderDirection used to be called fileOrder
         this.setOrderDirection(prefs.orderDirection ?? prefs.fileOrder);
         this.setOrderBy(prefs.orderBy);
+        this.rootStore.uiStore.updateActiveQueryHistoryState();
       } catch (e) {
         console.error('Cannot parse persistent preferences:', FILE_STORAGE_KEY, e);
       }
@@ -697,14 +705,19 @@ class FileStore {
       if (existingFile !== undefined) {
         reusedStatus.add(existingFile.id);
         // Update tags (might have changes, e.g. removed/merged)
-        const newTags = f.tags
-          .map((t) => this.rootStore.tagStore.get(t))
-          .filter((t) => t !== undefined) as ClientTag[];
+        const newTags = Array.from(this.getTags(f.tags));
+        const newTagImportance = f.tagImportance ?? {};
+        const importanceChanged =
+          existingFile.tagImportance.size !== Object.keys(newTagImportance).length ||
+          Array.from(existingFile.tagImportance).some(
+            ([tagId, importance]) => newTagImportance[tagId] !== importance,
+          );
         if (
           existingFile.tags.size !== newTags.length ||
-          Array.from(existingFile.tags).some((t, i) => t.id !== newTags[i].id)
+          newTags.some((tag) => !existingFile.tags.has(tag)) ||
+          importanceChanged
         ) {
-          existingFile.updateTagsFromBackend(newTags);
+          existingFile.updateTagsFromBackend(newTags, newTagImportance);
         }
         return existingFile;
       }

@@ -13,19 +13,21 @@ export default abstract class TreeItemRevealer {
    * Expands all (sub)locations to the sublocation that contains the specified file, then focuses that (sub)location <li /> element.
    * @param dataIds List of items in hierarchy to the item to reveal. Item to reveal should be the last item.
    */
-  protected revealTreeItem(dataIds: string[]) {
+  protected revealTreeItem(dataIds: string[], expandAncestors = true) {
     if (!this.setExpansion) {
       throw new Error('TreeItemRevealer was not initialized!');
     }
 
     // For every item on its path to the item to reveal, expand it, and then scrollTo + focus the item
-    this.setExpansion((exp) => {
-      const newExpansionState = { ...exp };
-      for (const id of dataIds) {
-        newExpansionState[id] = true;
-      }
-      return newExpansionState;
-    });
+    if (expandAncestors) {
+      this.setExpansion((exp) => {
+        const newExpansionState = { ...exp };
+        for (const id of dataIds) {
+          newExpansionState[id] = true;
+        }
+        return newExpansionState;
+      });
+    }
 
     setTimeout(() => {
       const dataId = encodeURIComponent(dataIds[0]);

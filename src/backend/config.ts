@@ -96,6 +96,40 @@ const dbConfig: DBVersioningConfig[] = [
         });
     },
   },
+  {
+    // Version 9: Store all ancestors with every assigned file tag.
+    version: 9,
+    collections: [],
+    upgrade: async (tx: Transaction): Promise<void> => {
+      const tags = await tx.table('tags').toArray();
+      const parents = new Map<string, Set<string>>();
+      for (const tag of tags) {
+        const tagParents = parents.get(tag.id) ?? new Set<string>();
+        for (const parentId of tag.parentIds ?? []) tagParents.add(parentId);
+        parents.set(tag.id, tagParents);
+        for (const childId of tag.subTags ?? []) {
+          const childParents = parents.get(childId) ?? new Set<string>();
+          childParents.add(tag.id);
+          parents.set(childId, childParents);
+        }
+      }
+
+      const addAncestors = (tagId: string, result: Set<string>, visited: Set<string>): void => {
+        if (visited.has(tagId)) return;
+        visited.add(tagId);
+        if (tagId !== 'root') result.add(tagId);
+        for (const parentId of parents.get(tagId) ?? []) {
+          addAncestors(parentId, result, visited);
+        }
+      };
+
+      await tx.table('files').toCollection().modify((file: FileDTO) => {
+        const expandedTags = new Set<string>();
+        for (const tagId of file.tags) addAncestors(tagId, expandedTags, new Set<string>());
+        file.tags = Array.from(expandedTags);
+      });
+    },
+  },
 ];
 
 type DBVersioningConfig = {

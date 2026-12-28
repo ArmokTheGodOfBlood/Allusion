@@ -68,7 +68,7 @@ export class LocationTreeItemRevealer extends TreeItemRevealer {
     const subLocationsToExpand = getSubLocationsToFile(location);
 
     // Location's dataId is its ID, subLocation's dataId's are their paths
-    this.revealTreeItem([location.id, ...subLocationsToExpand.map((l) => l.path)]);
+    this.revealTreeItem([location.id, ...subLocationsToExpand.map((l) => l.path)], false);
   }
 }
 

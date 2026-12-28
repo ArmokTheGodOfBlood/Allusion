@@ -4,6 +4,8 @@ import { action, computed, makeObservable, observable } from 'mobx';
 
 import { maxNumberOfExternalFilesBeforeWarning } from 'common/config';
 import { clamp, notEmpty } from 'common/core';
+import { OrderBy, OrderDirection } from '../../api/data-storage-search';
+import { FileDTO } from '../../api/file';
 import { ID } from '../../api/id';
 import { SearchCriteria } from '../../api/search-criteria';
 import { RendererMessenger } from '../../ipc/renderer';
@@ -117,7 +119,18 @@ type PersistentPreferenceFields =
   | 'isSlideMode'
   | 'firstItem'
   | 'searchMatchAny'
-  | 'searchCriteriaList';
+  | 'searchCriteriaList'
+  | 'queryHistory'
+  | 'queryBackStack';
+
+interface QueryHistoryEntry {
+  key: string;
+  criteria: SearchCriteria[];
+  matchAny: boolean;
+  orderBy: OrderBy<FileDTO>;
+  orderDirection: OrderDirection;
+  firstItem: number;
+}
 
 class UiStore {
   static MIN_OUTLINER_WIDTH = 192; // default of 12 rem
@@ -172,6 +185,11 @@ class UiStore {
   readonly tagSelection = observable(new Set<ClientTag>());
 
   readonly searchCriteriaList = observable<ClientFileSearchCriteria>([]);
+  readonly queryHistory = observable<QueryHistoryEntry>([]);
+  readonly queryBackStack = observable<string>([]);
+  private activeQueryHistoryKey: string | null = null;
+  private applyingQueryHistory = false;
+  private preserveScrollForNextSortChange = false;
 
   @observable thumbnailDirectory: string = '';
   @observable importDirectory: string = ''; // for browser extension. Must be a (sub-folder of a) Location
@@ -228,6 +246,7 @@ class UiStore {
   @action.bound setFirstItem(index: number = 0): void {
     if (isFinite(index) && index < this.rootStore.fileStore.fileList.length) {
       this.firstItem = index;
+      this.updateActiveQueryHistoryState();
     }
   }
 
@@ -446,6 +465,9 @@ class UiStore {
 
   @action.bound toggleSearchMatchAny(): void {
     this.searchMatchAny = !this.searchMatchAny;
+    if (this.searchCriteriaList.length > 0) {
+      this.viewQueryContent();
+    }
   }
 
   /////////////////// Selection actions ///////////////////
@@ -535,11 +557,7 @@ class UiStore {
 
   @action.bound colorSelectedTagsAndCollections(activeElementId: ID, color: string): void {
     const ctx = this.getTagContextItems(activeElementId);
-    const colorCollection = (tag: ClientTag) => {
-      tag.setColor(color);
-      tag.subTags.forEach((tag) => tag.setColor(color));
-    };
-    ctx.forEach(colorCollection);
+    ctx.forEach((tag) => tag.setColor(color));
   }
 
   /**
@@ -593,6 +611,7 @@ class UiStore {
 
     // Move tags and collections
     ctx.forEach((tag) => target.insertSubTag(tag, pos));
+    tagStore.refetchFiles();
   }
 
   /////////////////// Search Actions ///////////////////
@@ -802,6 +821,20 @@ class UiStore {
     if (prefsString) {
       try {
         const prefs = JSON.parse(prefsString);
+        if (Array.isArray(prefs.queryHistory)) {
+          this.queryHistory.replace(
+            prefs.queryHistory
+              .filter((entry: QueryHistoryEntry) => entry && typeof entry.key === 'string')
+              .slice(0, 100),
+          );
+        }
+        if (Array.isArray(prefs.queryBackStack)) {
+          this.queryBackStack.replace(
+            prefs.queryBackStack
+              .filter((key: unknown) => typeof key === 'string')
+              .slice(-100),
+          );
+        }
         if (prefs.theme) {
           this.setTheme(prefs.theme);
         }
@@ -853,12 +886,38 @@ class UiStore {
           this.searchMatchAny = prefs.searchMatchAny;
           this.isSlideMode = prefs.isSlideMode;
         }
+        const activeQueryKey = this.getCurrentQueryKey();
+        this.activeQueryHistoryKey = activeQueryKey;
+        if (!this.queryHistory.some((entry) => entry.key === activeQueryKey)) {
+          this.queryHistory.unshift({
+            key: activeQueryKey,
+            criteria: this.searchCriteriaList.map((item) => item.serialize(this.rootStore)),
+            matchAny: this.searchMatchAny,
+            orderBy: this.rootStore.fileStore.orderBy,
+            orderDirection: this.rootStore.fileStore.orderDirection,
+            firstItem: this.firstItem,
+          });
+          this.queryHistory.splice(100);
+        }
         console.info('recovered', prefs);
       } catch (e) {
         console.error('Cannot parse persistent preferences', e);
       }
       // Set the native window theme based on the application theme
       RendererMessenger.setTheme({ theme: this.theme === 'dark' ? 'dark' : 'light' });
+    }
+
+    if (!this.activeQueryHistoryKey) {
+      const activeQueryKey = this.getCurrentQueryKey();
+      this.activeQueryHistoryKey = activeQueryKey;
+      this.queryHistory.unshift({
+        key: activeQueryKey,
+        criteria: [],
+        matchAny: this.searchMatchAny,
+        orderBy: this.rootStore.fileStore.orderBy,
+        orderDirection: this.rootStore.fileStore.orderDirection,
+        firstItem: this.firstItem,
+      });
     }
 
     // Set default thumbnail directory in case none was specified
@@ -893,6 +952,8 @@ class UiStore {
       firstItem: this.firstItem,
       searchMatchAny: this.searchMatchAny,
       searchCriteriaList: this.searchCriteriaList.map((c) => c.serialize(this.rootStore)),
+      queryHistory: this.queryHistory.slice(),
+      queryBackStack: this.queryBackStack.slice(),
     };
     return preferences;
   }
@@ -926,11 +987,127 @@ class UiStore {
   }
 
   @action private viewAllContent(): void {
+    this.activateCurrentQueryHistoryEntry();
     this.rootStore.fileStore.fetchAllFiles();
   }
 
   @action private viewQueryContent(): void {
+    this.activateCurrentQueryHistoryEntry();
     this.rootStore.fileStore.fetchFilesByQuery();
+  }
+
+  @action.bound updateActiveQueryHistoryState(): void {
+    if (!this.activeQueryHistoryKey || this.applyingQueryHistory) {
+      return;
+    }
+    const entryIndex = this.queryHistory.findIndex(
+      (entry) => entry.key === this.activeQueryHistoryKey,
+    );
+    if (entryIndex < 0) {
+      return;
+    }
+    const entry = this.queryHistory[entryIndex];
+    this.queryHistory[entryIndex] = {
+      ...entry,
+      orderBy: this.rootStore.fileStore.orderBy,
+      orderDirection: this.rootStore.fileStore.orderDirection,
+      firstItem: this.firstItem,
+    };
+  }
+
+  @action.bound restoreQueryOrder(orderBy: OrderBy<FileDTO>, orderDirection: OrderDirection): void {
+    this.preserveScrollForNextSortChange =
+      this.rootStore.fileStore.orderBy !== orderBy ||
+      this.rootStore.fileStore.orderDirection !== orderDirection;
+    this.rootStore.fileStore.restoreOrder(orderBy, orderDirection);
+  }
+
+  @action.bound shouldPreserveScrollForSortChange(): boolean {
+    const shouldPreserve = this.preserveScrollForNextSortChange;
+    this.preserveScrollForNextSortChange = false;
+    return shouldPreserve;
+  }
+
+  @action.bound goBackToPreviousQuery(): void {
+    while (this.queryBackStack.length > 0) {
+      const previousKey = this.queryBackStack.pop()!;
+      const previousEntry = this.queryHistory.find((entry) => entry.key === previousKey);
+      if (previousEntry) {
+        this.updateActiveQueryHistoryState();
+        this.applyQueryHistoryEntry(previousEntry);
+        return;
+      }
+    }
+  }
+
+  @action private activateCurrentQueryHistoryEntry(): void {
+    if (this.applyingQueryHistory) {
+      return;
+    }
+
+    this.updateActiveQueryHistoryState();
+    const criteria = this.searchCriteriaList.map((item) => item.serialize(this.rootStore));
+    const key = JSON.stringify({ criteria, matchAny: this.searchMatchAny });
+    if (key !== this.activeQueryHistoryKey && this.activeQueryHistoryKey) {
+      this.queryBackStack.push(this.activeQueryHistoryKey);
+      if (this.queryBackStack.length > 100) {
+        this.queryBackStack.shift();
+      }
+    }
+
+    const previousIndex = this.queryHistory.findIndex((entry) => entry.key === key);
+    const previousEntry = previousIndex >= 0 ? this.queryHistory[previousIndex] : undefined;
+    if (previousIndex >= 0) {
+      this.queryHistory.splice(previousIndex, 1);
+    }
+    const entry: QueryHistoryEntry = previousEntry
+      ? { ...previousEntry, criteria, matchAny: this.searchMatchAny }
+      : {
+          key,
+          criteria,
+          matchAny: this.searchMatchAny,
+          orderBy: this.rootStore.fileStore.orderBy,
+          orderDirection: this.rootStore.fileStore.orderDirection,
+          firstItem: 0,
+        };
+    this.queryHistory.unshift(entry);
+    this.queryHistory.splice(100);
+    this.activeQueryHistoryKey = key;
+
+    if (previousEntry) {
+      this.restoreQueryOrder(entry.orderBy, entry.orderDirection);
+      this.firstItem = entry.firstItem;
+    } else {
+      this.firstItem = 0;
+    }
+  }
+
+  private getCurrentQueryKey(): string {
+    const criteria = this.searchCriteriaList.map((item) => item.serialize(this.rootStore));
+    return JSON.stringify({ criteria, matchAny: this.searchMatchAny });
+  }
+
+  @action private applyQueryHistoryEntry(entry: QueryHistoryEntry): void {
+    this.applyingQueryHistory = true;
+    try {
+      this.searchCriteriaList.forEach((item) => item.dispose());
+      this.searchCriteriaList.replace(
+        entry.criteria.map((item) => ClientFileSearchCriteria.deserialize(item)),
+      );
+      this.searchMatchAny = entry.matchAny;
+      this.restoreQueryOrder(entry.orderBy, entry.orderDirection);
+      this.firstItem = entry.firstItem;
+      this.activeQueryHistoryKey = entry.key;
+      const index = this.queryHistory.findIndex((item) => item.key === entry.key);
+      if (index >= 0) {
+        this.queryHistory.splice(index, 1);
+      }
+      this.queryHistory.unshift(entry);
+      this.queryHistory.splice(100);
+    } finally {
+      this.applyingQueryHistory = false;
+    }
+    this.rootStore.fileStore.refetch();
   }
 
   @action private setIsOutlinerOpen(value: boolean = true) {

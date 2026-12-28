@@ -68,12 +68,12 @@ class TagStore {
   }
 
   @computed get tagList(): readonly ClientTag[] {
-    function* list(tags: ClientTag[]): Generator<ClientTag> {
-      for (const tag of tags) {
-        yield* tag.getSubTree();
-      }
+    const tags = Array.from(this.root.getSubTree()).slice(1);
+    const included = new Set(tags.map((tag) => tag.id));
+    for (const tag of this.tagGraph.values()) {
+      if (tag.id !== ROOT_TAG_ID && !included.has(tag.id)) tags.push(tag);
     }
-    return Array.from(list(this.root.subTags));
+    return tags;
   }
 
   @computed get count(): number {
@@ -103,8 +103,7 @@ class TagStore {
     const elementId = generateId();
     const tag = new ClientTag(this, elementId, elementId, tagName, new Date(), '', false);
     this.tagGraph.set(tag.id, tag);
-    tag.setParent(parent);
-    parent.subTags.push(tag);
+    tag.addParent(parent);
     await this.backend.createTag(tag.serialize());
     return tag;
   }
@@ -140,52 +139,45 @@ class TagStore {
 
 
   @action.bound async delete(tag: ClientTag): Promise<void> {
+    if (tag.id === ROOT_TAG_ID) return;
     const {
       rootStore: { uiStore, fileStore },
       tagGraph,
     } = this;
-    const ids: ID[] = [];
-    tag.parent.subTags.remove(tag);
-    for (const t of tag.getSubTree()) {
-      t.dispose();
-      tagGraph.delete(t.id);
-      uiStore.deselectTag(t);
-      ids.push(t.id);
+    for (const child of [...tag.subTags]) {
+      child.removeParent(tag);
+      if (child.parents.length === 0) child.addParent(this.root);
     }
-    await this.backend.removeTags(ids);
+    for (const parent of [...tag.parents]) tag.removeParent(parent);
+    tag.dispose();
+    tagGraph.delete(tag.id);
+    uiStore.deselectTag(tag);
+    await this.backend.removeTags([tag.id]);
     fileStore.refetch();
   }
 
   @action.bound async deleteTags(tags: ClientTag[]): Promise<void> {
-    const {
-      rootStore: { uiStore, fileStore },
-      tagGraph,
-    } = this;
-    const ids: ID[] = [];
-    const remove = action((tag: ClientTag): ID[] => {
-      tag.parent.subTags.remove(tag);
-      for (const t of tag.getSubTree()) {
-        t.dispose();
-        tagGraph.delete(t.id);
-        uiStore.deselectTag(t);
-        ids.push(t.id);
-      }
-      return ids.splice(0, ids.length);
-    });
+    const { tagGraph } = this;
     for (const tag of tags) {
-      await this.backend.removeTags(remove(tag));
+      if (tag.id !== ROOT_TAG_ID && tagGraph.has(tag.id)) await this.delete(tag);
     }
-    fileStore.refetch();
   }
 
   @action.bound async merge(tagToBeRemoved: ClientTag, tagToMergeWith: ClientTag): Promise<void> {
-    // not dealing with tags that have subtags
-    if (tagToBeRemoved.subTags.length > 0) {
-      throw new Error('Merging a tag with sub-tags is currently not supported.');
+    if (tagToMergeWith.isAncestor(tagToBeRemoved)) {
+      throw new Error('Cannot merge a tag into one of its descendants.');
     }
     this.rootStore.uiStore.deselectTag(tagToBeRemoved);
+    for (const parent of [...tagToBeRemoved.parents]) {
+      tagToBeRemoved.removeParent(parent);
+      tagToMergeWith.addParent(parent);
+    }
+    for (const child of [...tagToBeRemoved.subTags]) {
+      child.removeParent(tagToBeRemoved);
+      child.addParent(tagToMergeWith);
+    }
+    tagToBeRemoved.dispose();
     this.tagGraph.delete(tagToBeRemoved.id);
-    tagToBeRemoved.parent.subTags.remove(tagToBeRemoved);
     await this.backend.mergeTags(tagToBeRemoved.id, tagToMergeWith.id);
     this.rootStore.fileStore.refetch();
   }
@@ -208,20 +200,22 @@ class TagStore {
       this.tagGraph.set(tag.id, tag);
     }
 
-    // Set parent and add sub tags
-    for (const { id, subTags } of backendTags) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      const tag = this.tagGraph.get(id)!;
-
-      for (const id of subTags) {
-        const subTag = this.get(id);
-        if (subTag !== undefined) {
-          subTag.setParent(tag);
-          tag.subTags.push(subTag);
-        }
+    // Load graph edges. Older databases only stored child IDs on the parent.
+    for (const dto of backendTags) {
+      const child = this.get(dto.id);
+      for (const parentId of dto.parentIds ?? []) {
+        const parent = this.get(parentId);
+        if (child && parent) child.addParent(parent);
+      }
+      const parent = this.get(dto.id);
+      for (const childId of dto.subTags ?? []) {
+        const subTag = this.get(childId);
+        if (subTag && parent) subTag.addParent(parent);
       }
     }
-    this.root.setParent(this.root);
+    for (const tag of this.tagGraph.values()) {
+      if (tag.id !== ROOT_TAG_ID && tag.parents.length === 0) tag.addParent(this.root);
+    }
   }
 }
 

@@ -9,6 +9,8 @@ export type FileDTO = {
   relativePath: string;
   absolutePath: string;
   tags: ID[];
+  /** Optional textual importance for each file-tag relation; empty values are omitted. */
+  tagImportance?: Partial<Record<ID, string>>;
   /** When the file was imported into Allusion */
   dateAdded: Date;
   /** When the file was modified in Allusion, not related to OS modified date */

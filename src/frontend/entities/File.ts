@@ -45,6 +45,7 @@ export class ClientFile {
   readonly relativePath: string;
   readonly absolutePath: string;
   readonly tags: ObservableSet<ClientTag>;
+  readonly tagImportance = observable.map<ID, string>();
   readonly size: number;
   readonly width: number;
   readonly height: number;
@@ -86,6 +87,16 @@ export class ClientFile {
     this.filename = base.slice(0, base.lastIndexOf('.'));
 
     this.tags = observable(this.store.getTags(fileProps.tags));
+    const assignedTagIds = new Set(fileProps.tags);
+    for (const [tagId, importance] of Object.entries(fileProps.tagImportance ?? {})) {
+      if (
+        assignedTagIds.has(tagId) &&
+        typeof importance === 'string' &&
+        importance.trim().length > 0
+      ) {
+        this.tagImportance.set(tagId, importance);
+      }
+    }
 
     // observe all changes to observable fields
     this.saveHandler = reaction(
@@ -108,21 +119,29 @@ export class ClientFile {
     this.thumbnailPath = thumbnailPath;
   }
 
-  @action.bound addTag(tag: ClientTag): void {
-    const hasTag = this.tags.has(tag);
-    if (!hasTag) {
-      this.tags.add(tag);
-      tag.incrementFileCount();
-
-      if (this.tags.size === 1) {
-        this.store.decrementNumUntaggedFiles();
+  @action.bound addTag(tag: ClientTag, importance?: string): void {
+    const wasUntagged = this.tags.size === 0;
+    const normalizedImportance = importance?.trim();
+    for (const ancestor of tag.getAncestors()) {
+      if (!this.tags.has(ancestor)) {
+        this.tags.add(ancestor);
+        ancestor.incrementFileCount();
+      }
+      if (ancestor === tag) {
+        if (normalizedImportance) this.tagImportance.set(ancestor.id, normalizedImportance);
+        else this.tagImportance.delete(ancestor.id);
       }
     }
+    if (wasUntagged && this.tags.size > 0) this.store.decrementNumUntaggedFiles();
   }
 
   @action.bound removeTag(tag: ClientTag): void {
+    if (Array.from(this.tags).some((assignedTag) => assignedTag !== tag && assignedTag.isAncestor(tag))) {
+      return;
+    }
     const hadTag = this.tags.delete(tag);
     if (hadTag) {
+      this.tagImportance.delete(tag.id);
       tag.decrementFileCount();
 
       if (this.tags.size === 0) {
@@ -136,6 +155,7 @@ export class ClientFile {
       this.store.incrementNumUntaggedFiles();
       this.tags.forEach((tag) => tag.decrementFileCount());
       this.tags.clear();
+      this.tagImportance.clear();
     }
   }
 
@@ -144,11 +164,34 @@ export class ClientFile {
     this.autoSave = !isBroken;
   }
 
-  @action.bound updateTagsFromBackend(tags: ClientTag[]): void {
+  @action.bound updateTagsFromBackend(
+    tags: ClientTag[],
+    tagImportance: Partial<Record<ID, string>> = {},
+  ): void {
+    const newTagSet = new Set(tags);
+    const newTagIds = new Set(tags.map((tag) => tag.id));
+    for (const tag of this.tags) {
+      if (!newTagSet.has(tag)) tag.decrementFileCount();
+    }
+    for (const tag of newTagSet) {
+      if (!this.tags.has(tag)) tag.incrementFileCount();
+    }
+    const wasTagged = this.tags.size > 0;
     this.tags.replace(tags);
+    this.tagImportance.clear();
+    for (const [tagId, importance] of Object.entries(tagImportance)) {
+      if (newTagIds.has(tagId) && typeof importance === 'string' && importance.trim().length > 0) {
+        this.tagImportance.set(tagId, importance);
+      }
+    }
+    if (wasTagged && this.tags.size === 0) this.store.incrementNumUntaggedFiles();
+    if (!wasTagged && this.tags.size > 0) this.store.decrementNumUntaggedFiles();
   }
 
   serialize(): FileDTO {
+    const tagImportance = Object.fromEntries(
+      Array.from(this.tagImportance).filter(([, importance]) => importance.trim().length > 0),
+    );
     return {
       id: this.id,
       ino: this.ino,
@@ -156,6 +199,7 @@ export class ClientFile {
       relativePath: this.relativePath,
       absolutePath: this.absolutePath,
       tags: Array.from(this.tags, (t) => t.id), // removes observable properties from observable array
+      ...(Object.keys(tagImportance).length > 0 ? { tagImportance } : {}),
       size: this.size,
       width: this.width,
       height: this.height,
